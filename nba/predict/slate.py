@@ -206,11 +206,17 @@ def run_slate(
         )
     if path is None:
         sched, source_name = fallback, str(fallback["schedule_source"].iloc[0])
+        games = schedule.games_on(sched, d)
     else:
         if histories is None:
             histories = kaggle_dump.load_team_histories(schedule_dir)
-        sched, source_name = schedule.load_schedule(path, histories), path.name
-    games = schedule.games_on(sched, d)
+        # A different date may still have a TBD team (id 0). Never discard an
+        # unresolved game on this date or treat it as a night without games.
+        sched, source_name = schedule.read_regular_games(path), path.name
+        try:
+            games = schedule.resolve_games(schedule.games_on(sched, d), histories)
+        except KeyError as exc:
+            raise KeyError(f"SLATE {d} ({source_name}): {exc}") from exc
     if games.empty:
         return SlateResult(
             SlateStatus.NO_GAMES,

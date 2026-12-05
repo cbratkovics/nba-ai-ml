@@ -131,7 +131,7 @@ class CreditGuard:
         note: str = "",
     ) -> Entry:
         entry = Entry(
-            at=(usage.at if usage else datetime.now(UTC).isoformat(timespec="seconds")),
+            at=(usage.at if usage else self.now.isoformat(timespec="seconds")),
             endpoint=endpoint,
             event_id=event_id,
             planned_cost=planned_cost,

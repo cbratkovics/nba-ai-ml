@@ -159,3 +159,28 @@ nightly path on a synthetic game night: nothing is pushed, the warehouse builds 
 file uploaded as `warehouse-local-<run id>`, and the publish step only lists files. Use it
 after any change to the warehouse steps of `nightly.yml`, the loader, the selector or the
 publisher.
+
+## Recovering a missing nightly publication
+
+A successful ingest can update game logs before the slate fails. Check the first
+exception in the nightly log and the product commit separately. A weekly gold
+export alone does not refresh predictions, decisions or briefs.
+
+1. For a team lookup error, check the named Eastern game date and season file.
+   A zero team ID may be an undecided participant. Only the requested date is
+   resolved for nightly scoring. An unresolved team on that date blocks the
+   entire slate. Check the source correction before retrying. Full-season
+   replay still validates every included game.
+2. Use the corrected revision for the next scheduled pregame run. For a manual
+   production run, leave the date blank and verify the games have not started.
+   Re-running a failed job on the old commit repeats the old code. Never publish
+   historical reruns as live predictions to fill missed dates.
+3. For a game night, check the run summary for a nonempty slate, the product
+   commit, and both dated and latest files under predictions/ and decisions/.
+   Confirm the latest JSON dates and player counts match the summary, and check
+   the latest brief's run date separately. No-game nights can retain a prior slate.
+4. Verify the dbt build passed, the gold push succeeded, and gold/_export_manifest.json
+   identifies the expected code commit and export time. Check /predictions,
+   /decisions and /brief after the one-hour cache window. Confirm residuals on
+   the following run once actuals are available. A missing file is not proof
+   of a game-free date.

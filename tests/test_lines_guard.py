@@ -67,6 +67,9 @@ def test_log_is_append_only_and_refusals_are_recorded(tmp_path: Path) -> None:
     g.record("/events/b/odds", "b", 1, "error", None, note="HTTP 500")
     lines = [json.loads(line) for line in path.read_text().splitlines()]
     assert [e["outcome"] for e in lines] == ["ok", "refused", "error"]
+    # Provider timestamps win. Without a response use the guard's run clock,
+    # even when the machine running the test is in a different month.
+    assert [e["at"] for e in lines] == [_usage(425, 75, 0).at, g.now.isoformat(), g.now.isoformat()]
     assert lines[1]["charged"] is None and lines[2]["charged"] is None
     reloaded = guard.CreditGuard(path, now=datetime(2026, 10, 20, tzinfo=UTC))
     assert reloaded.summary()["refusals_this_month"] == 1

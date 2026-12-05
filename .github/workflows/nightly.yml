@@ -172,6 +172,7 @@ jobs:
           # in the last step); the real warehouse `nba` is the profile's default.
           NBA_MOTHERDUCK_DATABASE: ${{ (inputs.rehearsal && inputs.rehearsal_target == 'motherduck') && 'nba_rehearsal' || 'nba' }}
         run: |
+          set -eo pipefail
           mkdir -p .duckdb
           python -m nba.warehouse.load --root data/warehouse
           if [ "${{ inputs.rehearsal }}" = "true" ] && [ "${{ inputs.rehearsal_target }}" = "motherduck" ]; then
@@ -189,7 +190,8 @@ jobs:
           # model, seed and the snapshot with their tests (ADR-0023); the incremental silver
           # models run incrementally.
           dbt build --project-dir dbt --profiles-dir dbt --selector nightly 2>&1 | tee dbt.log
-          dbt run-operation export_gold --project-dir dbt --profiles-dir dbt
+          # Keep the build results intact for warning checks after run-operation.
+          dbt run-operation export_gold --project-dir dbt --profiles-dir dbt --target-path target/export
 
       - name: Open an issue for each test that warned (idempotent; ADR-0026)
         if: steps.gate.outputs.verdict == 'build' && !inputs.rehearsal

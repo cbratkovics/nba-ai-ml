@@ -68,10 +68,12 @@ jobs:
         env:
           DBT_TARGET: ${{ steps.target.outputs.target }}
         run: |
+          set -eo pipefail
           mkdir -p .duckdb
           python -m nba.warehouse.load --root data/warehouse
           dbt build --project-dir dbt --profiles-dir dbt --full-refresh 2>&1 | tee dbt.log
-          dbt run-operation export_gold --project-dir dbt --profiles-dir dbt
+          # Keep the build results intact for warning checks after run-operation.
+          dbt run-operation export_gold --project-dir dbt --profiles-dir dbt --target-path target/export
 
       - name: Open an issue for each test that warned (idempotent; ADR-0026)
         env:

@@ -69,6 +69,11 @@ def schedule_path(directory: Path, d: date) -> Path | None:
 
 def load_schedule(path: Path, histories: pd.DataFrame) -> pd.DataFrame:
     """Regular-season games with abbreviations: game_id, game_date, home, away, season."""
+    return resolve_games(read_regular_games(path), histories)
+
+
+def read_regular_games(path: Path) -> pd.DataFrame:
+    """Parse the season file before resolving participants that may still be TBD."""
     raw = pd.read_csv(path, low_memory=False)
     df = raw.rename(columns=COLUMN_ALIASES)
     missing = [c for c in REQUIRED if c not in df.columns]
@@ -93,7 +98,12 @@ def load_schedule(path: Path, histories: pd.DataFrame) -> pd.DataFrame:
     regular = out["game_id"].str.startswith(REGULAR_SEASON_PREFIX) & ~is_cup_final(
         out["game_id"], out["game_sub_label"]
     )
-    out = out[regular].copy()
+    return out[regular].copy()
+
+
+def resolve_games(games: pd.DataFrame, histories: pd.DataFrame) -> pd.DataFrame:
+    """Resolve every participant in scope or fail the entire selection."""
+    out = games.copy()
     if out.empty:
         return out.assign(home=pd.Series(dtype="string"), away=pd.Series(dtype="string"))
 
