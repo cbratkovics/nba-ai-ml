@@ -25,7 +25,7 @@ export default async function PredictionsPage() {
   return (
     <div className="space-y-8">
       <section className="glass-card p-8">
-        <h1 className="text-2xl font-bold text-text-primary">Today&apos;s slate</h1>
+        <h1 className="text-2xl font-bold text-text-primary">Latest published slate</h1>
         {slate ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">
@@ -41,10 +41,10 @@ export default async function PredictionsPage() {
           </>
         ) : (
           <div className="mt-4 space-y-2 text-text-secondary">
-            <p className="text-text-primary">No slate yet.</p>
+            <p className="text-text-primary">No published slate is available.</p>
             <p>
-              The nightly job writes a slate only on days with scheduled regular-season games,
-              and the 2026-27 season starts in October. The last replayed date was{' '}
+              The prediction file is unavailable. This does not tell us whether games are scheduled.
+              The last replayed date was{' '}
               {daily.data?.last_date ?? 'not published'}
               {daily.data ? ` (${daily.data.season} replay)` : ''}.
             </p>
@@ -103,7 +103,7 @@ export default async function PredictionsPage() {
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            No residuals have been scored yet; this table fills in the day after the first slate.
+            No published rolling accuracy data is available.
             Checked {rolling.url} (HTTP {rolling.status}).
           </p>
         )}

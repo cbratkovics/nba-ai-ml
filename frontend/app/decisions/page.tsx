@@ -234,7 +234,7 @@ export default async function DecisionsPage() {
       </section>
 
       <section className="glass-card p-8">
-        <h2 className="text-xl font-semibold text-text-primary">Today&apos;s calls</h2>
+        <h2 className="text-xl font-semibold text-text-primary">Latest published calls</h2>
         {d ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">
@@ -255,12 +255,11 @@ export default async function DecisionsPage() {
           </>
         ) : (
           <div className="mt-4 space-y-2 text-text-secondary">
-            <p className="text-text-primary">No slate today, so no calls.</p>
+            <p className="text-text-primary">No published calls are available.</p>
             <p>
-              The nightly job writes decisions only on days with a slate, and the 2026-27 season starts in October. The last
+              The decision file is unavailable. The evaluation below uses historical data. The last
               replayed date was {daily.data?.last_date ?? 'not published'}
-              {daily.data ? ` (${daily.data.season} replay)` : ''}. Until then this page shows the replay evaluation of the
-              policy.
+              {daily.data ? ` (${daily.data.season} replay)` : ''}.
             </p>
             <p className="text-xs">
               Checked {latest.url} (HTTP {latest.status}).

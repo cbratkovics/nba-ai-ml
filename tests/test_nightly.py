@@ -262,3 +262,68 @@ def test_products_pushed_include_daily_report_and_brief(
     assert "drift/2026-01-15.json" in pushed["files"]
     assert s.drift["status"] == "insufficient" and s.drift["blocks_slate"] is False
     assert s.drift["no_schedule_streak"] == 1
+
+
+@pytest.mark.parametrize("side", ["homeTeamId", "awayTeamId"])
+def test_unresolved_team_only_blocks_its_own_game_date(
+    root: Path, kaggle_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    """A placeholder elsewhere in LeagueSchedule26_27 must not block publication."""
+    day = date(2026, 12, 4)
+    game = {
+        "gameId": 22600001,
+        "gameDateTimeEst": "2026-12-04 22:00:00",
+        "homeTeamId": TEAMS[0][0],
+        "awayTeamId": TEAMS[1][0],
+    }
+    future = {**game, "gameId": 22600002, "gameDateTimeEst": "2026-12-10 19:00:00", side: 0}
+    dump = _dump_with_schedule(kaggle_dir, tmp_path, games=None)
+    path = dump / schedule.schedule_file_name("2026-27")
+    pd.DataFrame([future, game]).to_csv(path, index=False)
+    monkeypatch.setattr(hf, "pull_dataset", lambda data_dir: "rev")
+    monkeypatch.setattr(hf, "pull_products", lambda r: "prod")
+    monkeypatch.setattr(hf, "list_brief_dates", lambda: [])
+    monkeypatch.setattr(config, "GROQ_API_KEY", None)
+    pushes = []
+
+    def push(r, files, message):
+        pushes.append({p.relative_to(r).as_posix() for p in files})
+        return "published"
+
+    monkeypatch.setattr(hf, "push_products", push)
+
+    def run():
+        return nightly.run(
+            day,
+            push=True,
+            root=root,
+            local_dump=dump,
+            report_path=tmp_path / "report.json",
+            load_models=fake_models,
+        )
+
+    summary = run()
+    assert summary.slate["n_games"] == 1 and summary.slate["n_players"] == 4
+    assert summary.products_revision == "published"
+    assert len(pushes) == 1
+    assert {
+        "predictions/2026-12-04.parquet",
+        "predictions/latest.json",
+        "decisions/2026-12-04.json",
+        "decisions/latest.json",
+        "brief/latest.json",
+        "daily_reports/2026-12-04.json",
+        "drift/2026-12-04.json",
+    } <= pushes[0]
+    for family in ("predictions", "decisions"):
+        assert json.loads((root / family / "latest.json").read_text())["date"] == day.isoformat()
+
+    # Replays still validate every game. A mixed valid/unresolved night must never
+    # replace the last successful publication with a partial set of predictions.
+    with pytest.raises(KeyError, match="could not resolve teams"):
+        schedule.load_schedule(path, kaggle_dump.load_team_histories(dump))
+    future["gameDateTimeEst"] = "2026-12-04 19:00:00"
+    pd.DataFrame([game, future]).to_csv(path, index=False)
+    with pytest.raises(KeyError, match="could not resolve teams"):
+        run()
+    assert len(pushes) == 1
