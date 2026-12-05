@@ -12,8 +12,8 @@ from nba import config
 
 ROOT = config.REPO_ROOT
 RUNS = ROOT / "reports" / "runs.json"
-# Actions run ids on this repository are eleven digits starting with 3 (2026).
-RUN_ID = re.compile(r"(?<![\d.])(3[4-9]\d{9})(?![\d.])")
+# Scan plain IDs and links without assuming a particular Actions ID prefix.
+RUN_ID = re.compile(r"(?<![\d.])([1-9]\d{10,})(?![\d.])")
 CITING_FILES = [
     ROOT / "README.md",
     ROOT / "AUDIT.md",
@@ -66,15 +66,16 @@ def test_every_cited_run_id_is_recorded() -> None:
 def test_the_runs_the_status_claims_rest_on_are_present() -> None:
     """The ids the README's status table and ADR-0022 name, by workflow and conclusion."""
     runs = {r["run_id"]: r for r in _doc()["runs"]}
-    warehouse = [r for r in runs.values() if r["workflow"] == "warehouse.yml"]
+    # Preserve the historical assertions without requiring future incidents to be green.
+    historical = [r for r in runs.values() if r["started_at"] < "2026-10-12"]
+    warehouse = [r for r in historical if r["workflow"] == "warehouse.yml"]
     assert len(warehouse) >= 4 and all(r["conclusion"] == "success" for r in warehouse)
     assert all(r.get("target") == "motherduck" for r in warehouse), "target must be recorded"
     assert runs[35048092357]["pushed"] == "cbratkovics/nba-game-logs@66404be0"
-    # Live nightly runs only: a rehearsal dispatch (ADR-0028) is recorded with "rehearsal" in
-    # its note and may fail without touching the claim that every live night succeeded.
+    # Scheduled off-season runs and synthetic rehearsals establish different facts.
     nightly = [
         r
-        for r in runs.values()
+        for r in historical
         if r["workflow"] == "nightly.yml" and "rehearsal" not in r.get("note", "")
     ]
     assert len(nightly) >= 28 and all(r["conclusion"] == "success" for r in nightly)
@@ -83,3 +84,19 @@ def test_the_runs_the_status_claims_rest_on_are_present() -> None:
     )
     assert runs[34666354516]["workflow"] == "train.yml"
     assert runs[34668262142]["workflow"] == "replay.yml"
+
+
+def test_verified_deployment_evidence() -> None:
+    runs = {r["run_id"]: r for r in _doc()["runs"]}
+    refresh = runs[46278210438]
+    assert refresh["workflow"] == "warehouse.yml" and refresh["event"] == "schedule"
+    assert refresh["target"] == "motherduck" and refresh["conclusion"] == "success"
+    assert refresh["pushed"] == "cbratkovics/nba-game-logs@c410bd32"
+    assert "/resolve/c410bd32" in refresh["manifest"]
+    assert refresh["manifest"] in (ROOT / "README.md").read_text()
+    failure = runs[47398531066]
+    assert failure["workflow"] == "nightly.yml" and failure["conclusion"] == "failure"
+    assert "pushed" not in failure
+    capture = runs[47465684536]
+    assert capture["workflow"] == "capture.yml" and capture["conclusion"] == "success"
+    assert RUN_ID.findall("runs/46278210438 and 100000000000") == ["46278210438", "100000000000"]

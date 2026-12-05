@@ -22,17 +22,11 @@ persists for days produces one issue. Close the issue when the condition is gone
 
 ### `nightly-warn` — "Nightly WARN: no schedule file for the season"
 
-**Means:** `NO_SCHEDULE_STREAK_WARN` (14) consecutive nightly runs ended at `SLATE: no
-schedule file for season <season>`; the Kaggle dump has no `LeagueSchedule<yy>_<yy>.csv` for
-the current season. Expected around 2026-10-14 for 2026-27 (the streak was 9 on
-2026-10-09) unless the file appears first. Without a schedule there is no slate, no
-decisions file and no paper ledger.
-
-**Do:** check the dump's file list (the nightly log line `NIGHTLY <date>: downloaded […];
-schedule file …` names what it found). If the author has published the file, the next run
-clears the streak by itself. If not, the schedule fallback decided in ADR-0029 (The Odds
-API `/events`, 0 credits, or balldontlie `/games`) is the way forward; until it exists the
-job will keep exiting 0 and reusing this issue.
+The streak reached `NO_SCHEDULE_STREAK_WARN` consecutive runs without a usable
+schedule. Check the downloaded file list and the fallback log. When the season
+file is missing and credentials are available, the nightly job tries The Odds API
+events. Distinguish an unavailable schedule from a valid schedule with no games.
+Neither outcome demonstrates that a fresh slate was published.
 
 ### `nightly-hold` — "Nightly HOLD: feature drift"
 
@@ -111,7 +105,7 @@ own rows.
 | `nightly.yml` fails in "Require secrets" | a repository secret was deleted or renamed | restore `HF_TOKEN`, `KAGGLE_USERNAME`, `KAGGLE_KEY` (`GROQ_API_KEY` is optional) |
 | `INGEST` raises a schema error | the dump changed a column name or type | the error names the column; fix `nba/ingest/kaggle_dump.py` and add a fixture row; do not relax `nba/schema.py` |
 | download failure for `PlayerStatistics.csv` | Kaggle outage or a renamed file | re-run later; if the file was renamed, `kaggle_dump.BOX_SCORE_FILE` |
-| dbt `ERROR` in a reconciliation test (`assert_*_reconcile_*`) | a mart no longer reproduces a committed report | nothing publishes until it passes; read the failing rows (`dbt test --select <test> --store-failures` locally), compare with the report's keys; a legitimate change to a published number is a new report plus a new ADR, never a tolerance change |
+| dbt `ERROR` in a reconciliation test (`assert_*_reconcile_*`) | a mart no longer reproduces a committed report | the gold export is blocked for this build; read the failing rows (`dbt test --select <test> --store-failures` locally), compare with the report's keys; a legitimate change to a published number is a new report plus a new ADR, never a tolerance change |
 | dbt `ERROR` in a contract (`slv_game_logs`, any gold model) | a column changed type or name | the model's SQL or YAML changed; fix the one that is wrong; incremental models need a full refresh after a column change |
 | dbt `ERROR` in `assert_int_features_match_feature_module` (ADR-0032) | the SQL features and the Python feature module disagree, or `features/asof_v1.parquet` is missing or stale (every row fails with `row on one side only`) | the failing rows name the first feature that disagreed; if the file is missing, the loader step did not run (`python -m nba.warehouse.features --root data/warehouse`); if a formula changed on purpose, change the other side to match and re-run `make parity` so `reports/feature_parity_asof_v1.json` records the new largest difference; never raise `tol_feature_parity` to make it pass |
 | dbt `ERROR: on_schema_change='fail'` on a silver model | an incremental model's columns changed | full refresh (below) |
@@ -136,21 +130,18 @@ Warehouse full refresh → Run workflow) when you cannot wait:
 A dispatched run with `publish: true` (the default) pushes `gold/`; record the run with
 `python scripts/record_run.py <run id> --target motherduck --pushed cbratkovics/nba-game-logs@<revision>`.
 
-## Opening-night checklist (2026-27, first game 2026-10-20)
+## Game-night verification
 
-- [ ] `LeagueSchedule26_27.csv` present in the dump, or `ODDS_API_KEY` set so the ADR-0029 fallback (`SLATE … schedule from The Odds API events`) produces the slate.
-- [ ] `ODDS_API_KEY` set and one `capture.yml` dispatch with `dry_run: true` showing `plan of N credits allowed`; then the 20:00 UTC schedule captures opening night (expect `0 paper bets`: every player is a season debut).
-- [ ] The first in-season `nightly.yml` run shows `SLATE … games, … player predictions`,
-      `DECISIONS …`, `WAREHOUSE build: slate written`, a dbt `Done. PASS=` line with
-      `ERROR=0`, and a `PUBLISH pushed gold marts` line; `gold/_export_manifest.json` carries
-      that run's commit. Record the run id.
+- [ ] Confirm the schedule source and game date. Check capture independently of the slate.
+- [ ] Verify predictions, decisions, the warehouse gate, dbt result and gold publication
+      using the [recovery checklist](#recovering-a-missing-nightly-publication).
 - [ ] The next night shows `RESIDUALS <date>: N predicted, M with actuals`; `M` close to `N`
       means the dump author published the box scores (if `M = 0` for several days the dump
       has stopped updating: ADR-0029's second risk, nothing settles until it resumes).
 - [ ] Drift stays `insufficient` until a window holds 500 training-population rows (about
       the second week); the first `ok` is the first out-of-sample verdict.
-- [ ] `/predictions` and `/decisions` on the site show the slate (the pages fall back to the
-      replay until `predictions/latest.json` and `decisions/latest.json` exist).
+- [ ] `/predictions` and `/decisions` on the site show the expected date. Historical replay
+      is separate and cannot establish current publication.
 
 ## Rehearsing before a change (ADR-0028)
 

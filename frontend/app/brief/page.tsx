@@ -79,11 +79,7 @@ export default async function BriefPage({
             </h1>
             {brief && (
               <p className="mt-1 text-sm text-text-secondary">
-                Brief date {brief.date}, written on run date {brief.run_date} ({mode}
-                {mode === 'replay'
-                  ? `: a replayed ${brief.date <= (lastReplayDate ?? '') ? daily.data?.season : ''} date briefed on demand`
-                  : ': written by the nightly job'}
-                ).
+                Brief date {brief.date} ({mode}). Generated on {brief.run_date}.
               </p>
             )}
             <p className="mt-2 max-w-3xl text-sm text-text-secondary">
@@ -167,7 +163,7 @@ export default async function BriefPage({
           <p className="mt-6 text-text-secondary">
             {requested
               ? `No brief is published for ${requested} (${fetched.url}, HTTP ${fetched.status}).`
-              : `No brief has been published yet (${fetched.url}, HTTP ${fetched.status}). The nightly job writes one after each residual run; replay dates can be briefed on demand.`}
+              : `No brief is available at the requested path (${fetched.url}, HTTP ${fetched.status}). Brief generation is optional. Replay dates can be briefed on demand.`}
           </p>
         )}
       </section>

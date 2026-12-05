@@ -1,10 +1,9 @@
 /**
- * Data layer: every figure on the site comes from a published JSON file.
+ * Data sources include published files and committed historical summaries.
  *
  * Files are fetched server-side from the public Hugging Face repos (the `resolve`
  * endpoint redirects to a CDN and only allows browser CORS from huggingface.co) with
- * ISR revalidation of one hour. There is no API server. A missing file (404) is a
- * normal state before the season starts and is returned as `null`, never faked.
+ * ISR revalidation of one hour. There is no API server. A 404 returns null. It cannot establish whether games were scheduled.
  */
 
 import allRowsBaseline from './all_rows_baseline.json'
@@ -39,15 +38,16 @@ export function modelIdentity(revision: string = MODEL_REVISION, commit: string 
  */
 export const POPULATION = {
   headline: (minMinutes: number) =>
-    `players with at least ${minMinutes} minutes and both baselines defined (the training population)`,
+    `players with at least ${minMinutes} minutes and both baselines defined`,
   allRows: 'every replayed player-game with a box score and a last-10 baseline for every target (all rows)',
   nightlyAll: 'every slated player-game with a box score (all rows)',
-  nightlyRestricted: 'rows in the training population (at least 10 minutes, both baselines defined)',
+  nightlyRestricted: 'restricted rows (at least 10 minutes, both baselines defined)',
 }
 
-/** `replay` for brief dates on or before the last replayed date, `live` afterwards. */
-export function briefMode(date: string, lastReplayDate: string | null | undefined): 'replay' | 'live' {
-  return lastReplayDate && date <= lastReplayDate ? 'replay' : 'live'
+/** A date relative to the replay cutoff cannot establish freshness or job provenance. */
+export function briefMode(date: string, lastReplayDate: string | null | undefined): 'replay period' | 'after replay period' | 'period unknown' {
+  if (!lastReplayDate) return 'period unknown'
+  return date <= lastReplayDate ? 'replay period' : 'after replay period'
 }
 
 export const DATASET_BASE = `https://huggingface.co/datasets/${DATASET_REPO}/resolve/main`
@@ -57,6 +57,7 @@ export const LINKS = {
   dataset: `https://huggingface.co/datasets/${DATASET_REPO}`,
   model: `https://huggingface.co/${MODEL_REPO}`,
   github: 'https://github.com/cbratkovics/nba-ai-ml',
+  evidence: 'https://github.com/cbratkovics/nba-ai-ml/blob/main/README.md#run-evidence',
   reconciliation: 'https://github.com/cbratkovics/nba-ai-ml/blob/main/docs/reconciliation.md',
 }
 
@@ -198,7 +199,7 @@ export const ALL_ROWS_BASELINE = allRowsBaseline as AllRowsBaseline
 export type Population = 'min10' | 'all'
 export const POPULATIONS: Population[] = ['min10', 'all']
 export const POPULATION_LABEL: Record<Population, string> = {
-  min10: 'Training population',
+  min10: 'Restricted sample',
   all: 'All rows',
 }
 export type Call = 'over' | 'under' | 'no_call'

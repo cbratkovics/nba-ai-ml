@@ -87,8 +87,9 @@ export default async function HomePage() {
           A batch pipeline that predicts a player&apos;s points, rebounds, and assists for a game
           from that player&apos;s history before the game. One LightGBM regressor per target is
           trained on four seasons of box scores and evaluated on a full held-out season against
-          two simple baselines. Every number on this site is read from files published by the
-          pipeline; nothing is typed in by hand.
+          two simple baselines. The site reads published files from Hugging Face. A weekly
+          dbt build on MotherDuck exports evaluation tables. The nightly workflow publishes
+          predictions separately, so a warehouse refresh alone cannot confirm a new slate.
         </p>
         <ul className="mt-6 flex flex-wrap gap-4 text-sm">
           {[
@@ -96,6 +97,7 @@ export default async function HomePage() {
             ['Model (Hugging Face)', LINKS.model],
             ['Code (GitHub)', LINKS.github],
             ['Reconciliation notes', LINKS.reconciliation],
+            ['Run evidence', LINKS.evidence],
           ].map(([label, href]) => (
             <li key={href}>
               <a
@@ -113,7 +115,7 @@ export default async function HomePage() {
       </section>
 
       <section className="glass-card p-8">
-        <h2 className="text-xl font-semibold text-text-primary">Holdout results (training population)</h2>
+        <h2 className="text-xl font-semibold text-text-primary">Restricted holdout results</h2>
         {m ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">
@@ -122,7 +124,7 @@ export default async function HomePage() {
               Held out: all of {m.split.holdout_season} ({m.split.holdout_dates.start} to{' '}
               {m.split.holdout_dates.end}). Rows are limited to games where the player logged at
               least {m.split.min_minutes} minutes; all three predictors are scored on the same{' '}
-              {m.metrics.pts.model.n.toLocaleString()} holdout rows.
+              {m.metrics.pts.model.n.toLocaleString()} holdout rows with both baselines available. Actual minutes are known only after the game.
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
@@ -245,9 +247,9 @@ export default async function HomePage() {
               The nightly slate was replayed for every game date of {r.season} using only data
               available before each date ({r.n_dates} dates, {r.n_predicted.toLocaleString()}{' '}
               slated player-games, {r.n_with_actuals.toLocaleString()} with a box score), with model{' '}
-              {modelIdentity(r.model_revision)}. On the same population as the holdout report
-              (the training population, {r.n_restricted.toLocaleString()} rows) the replayed MAE
-              matches within the {r.tolerance} tolerance:{' '}
+              {modelIdentity(r.model_revision)}. The replay applies the holdout eligibility rules
+              to players on the historical slates. It covers {r.n_restricted.toLocaleString()} eligible
+              player-games. The check compares MAE with the holdout using a tolerance of {r.tolerance}:{' '}
               <span className={r.passed ? 'text-success' : 'text-danger'}>
                 {r.passed ? 'passed' : 'failed'}
               </span>
@@ -281,7 +283,7 @@ export default async function HomePage() {
               </table>
             </div>
             <p className="mt-3 text-xs text-text-secondary">
-              Populations: the first three columns use the training population; the last column uses every
+              The first three columns compare restricted samples. The last column uses every
               replayed row with a box score ({r.n_with_actuals.toLocaleString()} rows; its baseline is in the
               table above). {r.unpredicted_actual_rows.all.toLocaleString()} actual player-games (
               {r.unpredicted_actual_rows.minutes_ge_min.toLocaleString()} with 10+ minutes) were never
