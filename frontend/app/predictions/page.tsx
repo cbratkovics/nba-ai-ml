@@ -78,7 +78,7 @@ export default async function PredictionsPage() {
                   <tr className="border-b border-white/10 text-left text-xs uppercase tracking-wide text-text-secondary">
                     <th className="py-2 pr-4">Target</th>
                     <th className="py-2 pr-4 text-right">MAE on {lastLine.date}, all rows</th>
-                    <th className="py-2 pr-4 text-right">MAE on {lastLine.date}, training population ({lastLine.n_restricted})</th>
+                    <th className="py-2 pr-4 text-right">MAE on {lastLine.date}, restricted sample ({lastLine.n_restricted})</th>
                     <th className="py-2 pr-4 text-right">Rolling 30-day MAE, all rows</th>
                   </tr>
                 </thead>

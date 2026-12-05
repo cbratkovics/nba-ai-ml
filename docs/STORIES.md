@@ -1,8 +1,6 @@
 # Citable facts, by phase
 
-What a resume bullet or an interview answer may state about this repository, one or two
-facts per phase, each with the artifact key or ADR it lives in. Facts only. Anything not on
-this list is not a claim this repository backs.
+Selected implementation and evaluation claims with their supporting evidence.
 
 | Phase | Fact | Where it lives |
 |---|---|---|
@@ -12,7 +10,7 @@ this list is not a claim this repository backs.
 | Data | Five box scores above the plausibility thresholds were each verified against nba.com and seeded with the verification date. | `dbt/seeds/known_stat_exceptions.csv`; ADR-0013 |
 | Features | One feature module (`asof_v1`); the warehouse's season-to-date mean equals it on all 130,414 rows with zero difference. | `nba/features/asof.py` `FEATURE_VERSION`; ADR-0015; `tests/test_dbt_gold.py` |
 | Evaluation | Points MAE 4.764 vs 4.908 for the last-10 mean on 22,244 holdout rows of a full held-out season. | `reports/metrics.json` `metrics.pts.{model,baseline_last10}.mae` |
-| Evaluation | The 164-date replay of the nightly path reproduces the holdout MAE within +0.0021 points on the same population. | `reports/replay_2025-26.json` `diff_vs_metrics_json.pts` |
+| Evaluation | The 164-date replay of the nightly path reproduces the holdout MAE within +0.0021 points under the same eligibility rules on 22,075 replayed rows. | `reports/replay_2025-26.json` `diff_vs_metrics_json.pts` |
 | Evaluation | On all replayed rows (26,031) the last-10 mean is the better predictor on every target; published next to the headline. | `reports/replay_all_rows_2025-26.json`; `frontend/lib/all_rows_baseline.json`; ADR-0002 |
 | Warehouse | The gold marts recompute the replay reports to 1e-15 and `metrics.json` within 0.0021; the latter is a population-restricted comparison because 169 holdout rows are never slated. | `dbt/tests/gold/assert_holdout_metrics_reconcile_*.sql`; ADR-0011 |
 | Warehouse | `dim_player_asof` derives 2,003 team stints for 1,027 players (976 team changes) from the game logs alone, and the replay's roster rule reproduces from it. | ADR-0010; `assert_replay_roster_rule_reproduces_from_asof` |
@@ -28,14 +26,14 @@ this list is not a claim this repository backs.
 | Agent | The traces the grounding claim rested on were untracked until 2026-09-16; they are committed now and CI replays them, and the test fails on an empty folder. | ADR-0021; `AUDIT.md` §15 item 10 |
 | Operations | Nightly job: ingest, residuals, brief, slate, decisions, drift, push, then a gated warehouse build with a local fallback; off-season runs exit 0 with one line each. | `.github/workflows/nightly.yml`; ADR-0007 |
 | Operations | The spreader completed 25 of 25 live briefs over five Actions runs under golden set version 2; every measured brief passed grounding and golden checks. | `reports/agent_pass_rates.json` `overall` and per-date `measured`; `agent-eval.yml` |
-| Operations | The weekly full refresh has built the warehouse on MotherDuck since 2026-09-16 (four green runs, PASS=102); every nightly run since then pushed a drift report; the gold export was pushed once and then skipped for three weeks by a workflow-expression bug (`inputs.publish != false` is false on scheduled runs), found by reading the run steps, not the README. | `reports/runs.json`; ADR-0022 |
+| Operations | Scheduled MotherDuck refresh 46278210438 published gold at `c410bd32`. Nightly run 47398531066 failed before the slate, while independent capture 47465684536 succeeded. | `reports/runs.json`, README run evidence |
 | Operations | Every "ran" claim names a run id in one artifact, and a test fails when a cited id is missing; the README's dbt counts are rendered from the manifest (the typed ones were 24 models and 53 tests against 31 and 70). | `reports/runs.json`; `tests/test_runs.py`; `scripts/render_dbt_counts.py`; ADR-0022 |
 | Operations | The nightly's warehouse steps had never executed before the 2026-27 season (every off-season night stops at the gate); they were rehearsed on a synthetic game night that cannot write to Hugging Face, and the first two nights of a new season run end to end on fixtures in CI, including a restatement inside the lookback. | `nba/rehearsal.py`; `tests/test_season_readiness.py`; ADR-0028 |
 | Warehouse | The hand-typed nightly selection omitted `slv_restatements`, so one mart rebuilt against a stale parent; a named selector covering the whole project replaced it, with a test that resolves it. | `dbt/selectors.yml`; `tests/test_dbt_selectors.py`; ADR-0023 |
-| Warehouse | Severity means something: a wrong published number blocks, an operational threshold warns and opens one idempotent issue. | `nba/warehouse/notify.py`; ADR-0026 |
+| Warehouse | Severity means something: failed reconciliation blocks gold publication, an operational threshold warns and opens one idempotent issue. | `nba/warehouse/notify.py`; ADR-0026 |
 | Ledger | The evaluation rule was pre-registered before the first live date and never tuned on the season: eligibility (one prior game, last-10 minutes ≥ 15, inputs ≤ 10 days) from the 2025-26 replay (proxy precision 0.957, recall 0.863), edge thresholds reused from the committed policy, hash pinned in dbt. | `nba/ledger/rule.py`; `reports/ledger_rule_evidence_2025-26.json`; ADR-0030 |
 | Ledger | Line capture is budgeted and bias-guarded by design: a fail-closed credit guard (never more than 425 of 500 credits planned, two independent readings, no retries) and a decision record written before any line is fetched, so a captured night cannot be dropped. | `nba/lines/guard.py`; `nba/lines/capture.py`; `tests/test_lines_capture.py`; ADR-0031 |
 | Ledger | Settlement is computed, never stored: pending entries settle on the first build after a late box score, which is how the ledger survives a stalled upstream. | `dbt/models/gold/fct_paper_bet.sql`; ADR-0031 |
 | Operations | The nightly's warehouse steps ran on MotherDuck itself, incrementally, on a scratch database that was dropped afterwards (run 38011203767). | `reports/runs.json`; ADR-0028 |
 | Warehouse | The model's 23 as-of features are rendered in SQL and proven equal to the Python feature module row for row over all 130,414 game logs: 0.0 difference on 19 features, 2.1e-14 on the four minutes means; the test's tolerance (1e-12) was set from that measurement, not guessed, and the module stays the one that serves. | `reports/feature_parity_asof_v1.json`; `dbt/tests/intermediate/assert_int_features_match_feature_module.sql`; `tests/test_feature_parity.py`; ADR-0032 |
-| Site | Four pages read the warehouse's marts as JSON exports (every number a dbt test reconciled to a committed artifact), fall back to the product files when the export is absent, and say which one they rendered; eleven dbt exposures end the lineage graph at the pages, the agent, the Hugging Face export and the ledger, and a test keeps them in step with the pages and the export. | `frontend/lib/data.ts`; `dbt/models/exposures.yml`; `tests/test_dbt_exposures.py`; ADR-0033 |
+| Site | Selected pages read gold exports, while predictions and briefs use separate product files. Exposures trace consumers to their upstream models. | `frontend/lib/data.ts`, `dbt/models/exposures.yml`, ADR-0033 |

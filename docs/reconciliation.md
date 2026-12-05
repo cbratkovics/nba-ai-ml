@@ -168,11 +168,10 @@ Hugging Face dataset in step with the Kaggle dump without ever re-running the ba
    nightly workflow uploads it (with `data/nightly_summary.json` and the log) as an
    artifact, and `predictions/rolling_metrics.json` in the dataset repo accumulates
    the residual lines.
-6. **No-schedule and no-games days.** Until the dump author publishes
-   `LeagueSchedule26_27.csv`, every run from 2026-10-01 logs
-   `SLATE <date>: no schedule file for season 2026-27 (...)`; before then (season
-   2025-26 by the October rule) it logs `SLATE <date>: no games on this date (...)`.
-   Both exit 0 and are distinguishable in the job summary; schema errors fail the job.
+6. **Schedule handling.** The nightly job uses the season schedule from the dump.
+   If the file is missing and credentials are available, it tries The Odds API events.
+   The summary distinguishes an unavailable schedule from a date with no games.
+   An unresolved team on the requested date blocks slate publication.
 
 ## First nightly run (workflow_dispatch, 2026-09-12)
 
@@ -208,9 +207,7 @@ Reading: the stored data ends 2026-04-12, so the window began 2026-04-06; the du
 dropped in the window), and every one of them matched the stored row exactly. Nothing
 was written or pushed. The same run logged `RESIDUALS 2026-09-11: no predictions file`
 and `SLATE 2026-09-12: no games on this date (LeagueSchedule25_26.csv lists 1230
-regular-season games, none on 2026-09-12)`, which is the expected off-season outcome
-until 2026-10-01, after which the message becomes `no schedule file for season 2026-27`
-until the dump author publishes `LeagueSchedule26_27.csv`.
+regular-season games, none on 2026-09-12)`, the expected outcome on that date.
 
 ## Season replay 2025-26 (backtest of the nightly path)
 
@@ -233,9 +230,8 @@ the better predictor on all three targets (README, "All rows").
 
 Tolerance 0.05 per target: **passed**. The restricted population (minutes >= 10, both
 baselines present) has 22,075 replayed rows against 22,244 in
-`metrics.json`; the small gap is the 367 rows
-(of 617 actual rows in total) the roster rule never
-predicted, chiefly post-trade debuts and players with no appearance in their team's
+`metrics.json`; the 169-row gap counts eligible rows the roster rule never
+predicted. Of 617 unslated actual rows, 367 met the minutes cutoff alone. Omissions include post-trade debuts and players with no appearance in their team's
 previous ten games. Of 38,372 slated players, 12,341 did not
 play (no box-score row), which is what the nightly residuals report as
 "player did not play". One replay bug was found and fixed on the way: a player traded
@@ -252,8 +248,7 @@ player only on the team of their most recent game.
   reconciliation below) can only run locally for the same reason.
 - LightGBM does not load on the development Mac without `libomp`; training, scoring,
   and the replay run in Actions.
-- The 2026-27 schedule file appears only when the dump author publishes it; until then
-  every nightly run ends at the no-schedule line.
+- For nightly publication failures, check the [runbook](RUNBOOK.md#recovering-a-missing-nightly-publication). A schedule file can contain unresolved future matchups.
 
 ## Open items for the nba_api path (Phase 1b acceptance checklist)
 

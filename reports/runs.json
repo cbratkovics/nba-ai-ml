@@ -1,7 +1,7 @@
 {
   "description": "Run evidence for every 'ran' claim in the README, docs/DECISIONS.md and the workflow headers (ADR-0022). Append with scripts/record_run.py; tests/test_runs.py fails when a cited run id is missing here.",
   "repo": "cbratkovics/nba-ai-ml",
-  "updated_at": "2026-10-09",
+  "updated_at": "2026-12-05",
   "runs": [
     {
       "run_id": 34665925555,
@@ -853,6 +853,39 @@
       "started_at": "2026-10-11T20:21:00Z",
       "target": "local",
       "note": "CI on PR #11 fix-up head (pull_request event); green"
+    },
+    {
+      "run_id": 46278210438,
+      "workflow": "warehouse.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "a05b6c3",
+      "conclusion": "success",
+      "started_at": "2026-11-29T15:24:07Z",
+      "target": "motherduck",
+      "pushed": "cbratkovics/nba-game-logs@c410bd32",
+      "manifest": "https://huggingface.co/datasets/cbratkovics/nba-game-logs/resolve/c410bd32e6ffb18e8e87c4637087eb6f002d04a5/gold/_export_manifest.json",
+      "note": "Scheduled full refresh on MotherDuck. PASS=140 WARN=0 ERROR=0. The published manifest lists 17 marts including 10 JSON exports. Ledger and coverage had zero rows."
+    },
+    {
+      "run_id": 47398531066,
+      "workflow": "nightly.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "a05b6c3",
+      "conclusion": "failure",
+      "started_at": "2026-12-04T18:30:53Z",
+      "note": "Schedule team resolution failed on a zero team ID before slate publication. The warehouse build and gold push were skipped. This run predates PR #13."
+    },
+    {
+      "run_id": 47465684536,
+      "workflow": "capture.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "a05b6c3",
+      "conclusion": "success",
+      "started_at": "2026-12-05T02:08:08Z",
+      "note": "Live capture for the December 4 Eastern game date. The private capture succeeded independently of the prediction workflow. No public settlement result is implied."
     }
   ],
   "hf_commits": [

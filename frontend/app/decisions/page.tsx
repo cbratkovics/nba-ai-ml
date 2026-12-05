@@ -242,7 +242,7 @@ export default async function DecisionsPage() {
               {POPULATION_LABEL.min10.toLowerCase()} policy (thresholds pts {d.policy.populations.min10.targets.pts.threshold}, reb{' '}
               {d.policy.populations.min10.targets.reb.threshold}, ast {d.policy.populations.min10.targets.ast.threshold}):{' '}
               {TARGETS.map((t) => `${d.n_calls.min10[t]} ${TARGET_LABEL[t].toLowerCase()}`).join(', ')}. Whether a slated
-              player ends up in the training population (10+ minutes) is only known after the game; the all-rows policy,
+              player ends up in the restricted sample (10+ minutes) is only known after the game; the all-rows policy,
               where the model does not beat the season-mean sign, is in the file too.
             </p>
             <div className="mt-6">

@@ -6,11 +6,9 @@ name: Warehouse full refresh
 # builds the incremental models; this is where a restatement older than the 14-day lookback,
 # a model-SQL change, or a new season gets picked up. Also exports and pushes the gold marts.
 #
-# Status: ran on MotherDuck on 2026-09-16 (dispatch 35048092357) and every Sunday since
-# (reports/runs.json records each run with its target). Until ADR-0022 the publish step's
-# condition was false on scheduled runs, so gold/ on the dataset repo stayed at the first
-# export (66404be0); scheduled runs now push. Tests with severity warn open a
-# `warehouse-warn` issue (ADR-0026).
+# Scheduled run 46278210438 built on MotherDuck and pushed gold at c410bd32.
+# See reports/runs.json for dated evidence. Check the publish step separately
+# from dbt success (ADR-0022). Warnings open warehouse-warn issues (ADR-0026).
 
 on:
   schedule:

@@ -100,7 +100,7 @@ export default async function ReplayPage({ searchParams }: { searchParams: { dat
               the nightly slate for {d.n_dates} game dates from {d.first_date} to {d.last_date}{' '}
               using only games played before each date. Population: {d.population}
               {` (${season.n.toLocaleString()} rows)`}. This is the all-rows population, not the
-              training population behind the{' '}
+              restricted sample behind the{' '}
               <Link href="/" className="text-secondary hover:underline">
                 headline holdout table
               </Link>{' '}

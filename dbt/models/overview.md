@@ -2,11 +2,11 @@
 
 # nba_dbt — analytics warehouse for the NBA stat predictor
 
-The pipeline predicts NBA player points, rebounds and assists nightly from a player's earlier
-games, publishes every product to a Hugging Face dataset repo, and serves a site from those
-files. This is the analytics layer over the same files: a bronze / silver / gold medallion
-built with dbt Core and dbt-duckdb, DuckDB locally and in CI, MotherDuck (`nba`) from the
-nightly job. Grain is the game date and game id, not a week.
+DuckDB runs the local and CI builds. The weekly full refresh targets MotherDuck and
+can fall back to a local file. The [November 29, 2026 run](https://github.com/cbratkovics/nba-ai-ml/actions/runs/46278210438)
+built on MotherDuck and published gold marts to Hugging Face. The Vercel site reads
+files. Nightly predictions are a separate publication with a conditional incremental build.
+See [run evidence](https://github.com/cbratkovics/nba-ai-ml#run-evidence) for the distinction.
 
 ## Layers
 
@@ -47,11 +47,11 @@ chosen threshold against a coin flip and the season-mean sign) and `mart_policy_
 `brz_policy_report`; the policy marts are empty until that artifact exists. `mart_drift`
 (one row per run date and feature) copies the nightly drift reports `drift/<date>.json`:
 PSI per feature against the day-aligned reference and the run's verdict (ADR-0016 to
-ADR-0018); empty until the first nightly run.
+ADR-0018).
 
 ## Populations
 
-Every fact and metric mart carries `population`: `min10` is the training population (at
+In the replay evaluation marts, `min10` is the restricted sample (at
 least 10 minutes and both baselines defined), `all` is every row with a box score. The model
 beats the last-10 baseline on `min10` and loses to it on `all`; the marts report both. The
 decision policy's calls beat both causal baselines on `min10` and lose to the season-mean
@@ -62,7 +62,7 @@ sign on `all` (ADR-0015); `mart_policy_metrics` reports both.
 - `assert_holdout_metrics_reconcile_to_replay_report` and
   `assert_daily_metrics_reconcile_to_all_rows_report` recompute the replay's numbers from
   the residual rows and fail on any disagreement above float noise (1e-6).
-- `assert_holdout_metrics_reconcile_to_metrics_json` checks the training-population MAE
+- `assert_holdout_metrics_reconcile_to_metrics_json` checks the restricted replay MAE
   against `reports/metrics.json` within 0.005 (the populations differ by the 169 rows the
   roster rule never slated; ADR-0011 records the observed gap).
 - `assert_population_flag_matches_replay` proves the warehouse's history counts reproduce the

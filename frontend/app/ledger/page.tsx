@@ -80,7 +80,6 @@ export default async function LedgerPage() {
   const manual = rows.filter((r) => !r.is_headline)
   const sides = (bySide.data ?? []).filter((r) => r.season === LEDGER_SEASON && r.is_headline)
   const cov = (coverage.data ?? []).find((r) => r.season === LEDGER_SEASON) ?? null
-  const published = ledger.data !== null
   const pending = cov?.bets_pending ?? headline.reduce((acc, r) => acc + r.n_pending, 0)
   const thresholds = Object.entries(rule.edge.threshold_by_market)
 
@@ -90,9 +89,9 @@ export default async function LedgerPage() {
         <h1 className="text-2xl font-bold text-text-primary">Out-of-sample evaluation against market lines, {LEDGER_SEASON}</h1>
         <p className="mt-4 max-w-3xl text-text-secondary">
           An out-of-sample evaluation of the frozen model against market lines, on paper, under a pre-registered rule:
-          nothing here places a wager and nothing here is a pick. One snapshot a day of one book&apos;s player-points lines
-          from a documented odds API, compared with the nightly prediction under a rule that was written down before the
-          first game and is never tuned on this season&apos;s results.
+          nothing here places a wager and nothing here is a pick. A separate workflow captures player-points lines from one book.
+          The ledger requires a matching pregame prediction under a rule fixed before the season.
+          A successful capture alone cannot establish an entry or a result.
           Raw lines and prices stay in a private repository; this page shows only the aggregates the warehouse computes
           from them. Every number below is labelled <span className="text-text-primary">out of sample</span>; the in-sample
           replay numbers on the{' '}
@@ -183,8 +182,8 @@ export default async function LedgerPage() {
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            {published
-              ? `No ${LEDGER_SEASON} rows yet: the first live date is ${rule.first_live_date}, and the coverage mart has a row only once a game night has passed.`
+            {coverage.data !== null
+              ? `No ${LEDGER_SEASON} coverage row in this export. Capture and settlement counts are unavailable. Source: ${goldSourceNote('mart_ledger_coverage', manifest.data)}.`
               : `The gold export is not published at ${coverage.url} (HTTP ${coverage.status}).`}
           </p>
         )}
@@ -203,8 +202,8 @@ export default async function LedgerPage() {
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            {published
-              ? `No entries yet (0 settled, ${pending.toLocaleString()} pending). The rule expects none on opening night, when no player has an earlier game this season.`
+            {ledger.data !== null
+              ? `No ${LEDGER_SEASON} headline result in this export. Source: ${goldSourceNote('mart_ledger', manifest.data)}.`
               : `The gold export is not published at ${ledger.url} (HTTP ${ledger.status}).`}
           </p>
         )}
