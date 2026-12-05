@@ -8,6 +8,12 @@ built on MotherDuck and published gold marts to Hugging Face. The Vercel site re
 files. Nightly predictions are a separate publication with a conditional incremental build.
 See [run evidence](https://github.com/cbratkovics/nba-ai-ml#run-evidence) for the distinction.
 
+## Freshness
+
+Daily ingest and drift generation times warn after two days and flag errors after four.
+The load manifest warns after eight days. These checks are advisory and separate from
+the historical evaluation. See [publication status and incidents](https://github.com/cbratkovics/nba-ai-ml/blob/main/docs/PUBLICATION.md).
+
 ## Layers
 
 **Bronze** (`brz_*`) — typed one-to-one copies of the source files pulled by

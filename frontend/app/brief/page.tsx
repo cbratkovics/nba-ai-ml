@@ -1,3 +1,4 @@
+import { ProductAge } from '@/components/PublicationStatus'
 import Link from 'next/link'
 import {
   briefMode,
@@ -77,6 +78,7 @@ export default async function BriefPage({
             <h1 className="text-2xl font-bold text-text-primary">
               Analyst brief{brief ? ` for ${brief.date}` : ''}
             </h1>
+            {brief && !requested && <ProductAge generated={brief.generated_at} />}
             {brief && (
               <p className="mt-1 text-sm text-text-secondary">
                 Brief date {brief.date} ({mode}). Generated on {brief.run_date}.

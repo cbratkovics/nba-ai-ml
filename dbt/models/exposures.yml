@@ -16,9 +16,11 @@ exposures:
       all-rows comparison from gold/mart_holdout_metrics.json (population all on the replay rows;
       fallback the committed copy of the all-rows report), the warehouse cross-check of the
       training-population MAE from the same mart, and the replay-equivalence table from
-      replay/<season>/replay.json.
+      replay/<season>/replay.json. Publication status checks the latest prediction, decision
+      and brief files separately from the export manifest and scheduled run history.
     depends_on:
       - ref('mart_holdout_metrics')
+      - source('warehouse_files', 'predictions')
       - source('repo_reports', 'metrics_json')
       - source('repo_reports', 'replay_report')
     owner:

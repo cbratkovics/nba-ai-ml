@@ -42,11 +42,21 @@ sources:
           external_location: "read_parquet('{{ var('warehouse_root') }}/replay/*/residuals/*.parquet', filename = true, union_by_name = true)"
       - name: daily_reports
         description: daily_reports/<date>.json, the nightly ingest reconciliation report per run date.
+        config:
+          loaded_at_field: "cast(generated_at as timestamp)"
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 4, period: day}
         meta:
           formatter: template
           external_location: "read_json_auto('{{ var('warehouse_root') }}/daily_reports/*.json', filename = true, union_by_name = true)"
       - name: drift_reports
         description: drift/<date>.json, the nightly drift check per run date (PSI per feature against the day-aligned reference, the verdict, the slate outcome and the no-schedule streak; ADR-0016 to ADR-0018). Empty until the first run.
+        config:
+          loaded_at_field: "cast(generated_at as timestamp)"
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 4, period: day}
         meta:
           formatter: template
           external_location: "read_json_auto('{{ var('warehouse_root') }}/drift/*.json', filename = true, union_by_name = true)"
@@ -57,6 +67,10 @@ sources:
           external_location: "read_parquet('{{ var('warehouse_root') }}/features/asof_v1.parquet', filename = true)"
       - name: load_manifest
         description: load_manifest.json written by the loader, with the dataset revision and file counts of this load.
+        config:
+          loaded_at_field: "cast(loaded_at as timestamp)"
+          freshness:
+            warn_after: {count: 8, period: day}
         meta:
           formatter: template
           external_location: "read_json_auto('{{ var('warehouse_root') }}/load_manifest.json', filename = true)"

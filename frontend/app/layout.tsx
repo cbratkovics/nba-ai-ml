@@ -26,11 +26,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={`${inter.className} bg-background min-h-screen`}>
         <GradientBackground />
         <header className="glass-card border-b border-white/10 sticky top-0 z-50 rounded-none">
-          <nav className="container mx-auto flex items-center justify-between px-6 py-4">
+          <nav className="container mx-auto flex flex-wrap items-center justify-between gap-3 px-6 py-4">
             <Link href="/" className="text-lg font-semibold text-text-primary">
               NBA Stat Predictor
             </Link>
-            <ul className="flex items-center gap-6 text-sm">
+            <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               {NAV.map((item) => (
                 <li key={item.href}>
                   <Link
