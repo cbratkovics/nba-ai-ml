@@ -36,6 +36,12 @@ jobs:
           mkdir -p .duckdb
           sqlfluff lint dbt/models dbt/tests dbt/snapshots
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Publication clock and compatibility checks
+        run: node --experimental-strip-types --test frontend/tests/freshness.test.mjs
+
       - name: Pytest
         # Includes tests/test_dbt_incremental.py, which shells out to dbt against a scratch
         # DuckDB file with fixture game logs; no network.

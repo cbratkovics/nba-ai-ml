@@ -107,7 +107,7 @@ jobs:
             echo "## Nightly outcome"
             grep -E "^(NIGHTLY|INGEST|RESIDUALS|AGENT|SLATE|DECISIONS|DRIFT) " nightly.log || echo "(no outcome lines; the run failed before logging)"
             if grep -q "no schedule file for season" nightly.log; then
-              echo; echo "Outcome: NO SCHEDULE for this date's season (the dump author has not published it yet)."
+              echo; echo "Outcome: No usable schedule was available."
             elif grep -q "no games on this date" nightly.log; then
               echo; echo "Outcome: NO GAMES today."
             fi
@@ -163,6 +163,7 @@ jobs:
           fi
 
       - name: Load the warehouse sources and build the incremental models
+        id: build
         if: steps.gate.outputs.verdict == 'build'
         env:
           MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
@@ -210,6 +211,7 @@ jobs:
           done
 
       - name: Push the exported gold marts to the dataset repo
+        id: gold
         if: steps.gate.outputs.verdict == 'build' && !inputs.rehearsal
         run: python -m nba.warehouse.publish --export-dir data/warehouse/export
 
@@ -236,3 +238,34 @@ jobs:
         env:
           MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
         run: python -m nba.rehearsal drop-scratch --database nba_rehearsal
+
+      - name: Check source freshness on the downloaded files
+        if: ${{ always() && steps.build.outcome == 'success' && !inputs.rehearsal }}
+        continue-on-error: true
+        env:
+          DBT_TARGET: local
+          TZ: UTC
+        run: |
+          mkdir -p .duckdb
+          dbt source freshness --project-dir dbt --profiles-dir dbt --target-path target/freshness
+
+      - name: Summarize publication and incidents
+        if: ${{ always() && !inputs.rehearsal }}
+        env:
+          PROCESS: nightly
+          OUTCOME: ${{ job.status }}
+          BUILD: ${{ steps.build.outcome }}
+          GOLD: ${{ steps.gold.outcome }}
+          WAREHOUSE_TARGET: ${{ steps.target.outputs.target }}
+          PUBLISH: "true"
+        run: python scripts/publication_status.py
+
+      - name: Keep delivery evidence
+        if: ${{ always() && !inputs.rehearsal }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            publication-status.json
+            dbt/target/freshness/sources.json
+          if-no-files-found: warn

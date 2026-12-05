@@ -1,3 +1,4 @@
+import { ProductAge } from '@/components/PublicationStatus'
 import Link from 'next/link'
 import CoverageCurveChart from '@/components/CoverageCurveChart'
 import DecisionsTable from '@/components/DecisionsTable'
@@ -235,6 +236,7 @@ export default async function DecisionsPage() {
 
       <section className="glass-card p-8">
         <h2 className="text-xl font-semibold text-text-primary">Latest published calls</h2>
+        {d && <ProductAge day={d.date} generated={d.generated_at} />}
         {d ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">

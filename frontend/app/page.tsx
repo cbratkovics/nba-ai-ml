@@ -1,3 +1,4 @@
+import PublicationStatus from '@/components/PublicationStatus'
 import Link from 'next/link'
 import { ExternalLink } from 'lucide-react'
 import {
@@ -67,15 +68,15 @@ function allRowsView(gold: GoldHoldoutMetric[], manifest: Parameters<typeof gold
 
 export default async function HomePage() {
   const [metrics, replay, holdout, manifest] = await Promise.all([
-    getMetricsReport(),
-    getReplaySummary(),
-    getGoldMart<GoldHoldoutMetric>('mart_holdout_metrics'),
-    getGoldManifest(),
+    getMetricsReport().catch(() => null),
+    getReplaySummary().catch(() => null),
+    getGoldMart<GoldHoldoutMetric>('mart_holdout_metrics').catch(() => null),
+    getGoldManifest().catch(() => null),
   ])
-  const m = metrics.data
-  const r = replay.data
-  const gold = pinnedRows(holdout.data, REPLAY_SEASON)
-  const allRows = allRowsView(gold, manifest.data)
+  const m = metrics?.data
+  const r = replay?.data
+  const gold = pinnedRows<GoldHoldoutMetric>(holdout?.data ?? null, REPLAY_SEASON)
+  const allRows = allRowsView(gold, manifest?.data ?? null)
   const baselineWins = allRows.baselineWins
   const goldMin10 = TARGETS.map((t) => gold.find((g) => g.population === 'min10' && g.target === t) ?? null)
 
@@ -114,6 +115,7 @@ export default async function HomePage() {
         </ul>
       </section>
 
+      <PublicationStatus manifest={manifest?.data ?? null} />
       <section className="glass-card p-8">
         <h2 className="text-xl font-semibold text-text-primary">Restricted holdout results</h2>
         {m ? (
@@ -165,7 +167,7 @@ export default async function HomePage() {
               {goldMin10.every((g) => g !== null) && (
                 <>
                   {' '}
-                  Warehouse cross-check ({goldSourceNote('mart_holdout_metrics', manifest.data)}, population min10 on the
+                  Warehouse cross-check ({goldSourceNote('mart_holdout_metrics', manifest?.data ?? null)}, population min10 on the
                   replay rows, n {goldMin10[0]!.n.toLocaleString()}): model MAE{' '}
                   {TARGETS.map((t, i) => `${TARGET_LABEL[t].toLowerCase()} ${goldMin10[i]!.model_mae.toFixed(3)}`).join(', ')}
                   ; the dbt test assert_holdout_metrics_reconcile_to_metrics_json holds these within 0.005 of the table
@@ -176,7 +178,7 @@ export default async function HomePage() {
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            The metrics report is not published at {metrics.url} (HTTP {metrics.status}).
+            The metrics report is unavailable{metrics && ` at ${metrics.url} (HTTP ${metrics.status})`}.
           </p>
         )}
       </section>
@@ -300,8 +302,7 @@ export default async function HomePage() {
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            The {REPLAY_SEASON} replay summary is not published at {replay.url} (HTTP{' '}
-            {replay.status}).
+            The {REPLAY_SEASON} replay summary is unavailable{replay && ` at ${replay.url} (HTTP ${replay.status})`}.
           </p>
         )}
       </section>

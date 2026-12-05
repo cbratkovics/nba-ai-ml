@@ -1,3 +1,4 @@
+import { ProductAge } from '@/components/PublicationStatus'
 import SlateTable from '@/components/SlateTable'
 import Link from 'next/link'
 import {
@@ -26,6 +27,7 @@ export default async function PredictionsPage() {
     <div className="space-y-8">
       <section className="glass-card p-8">
         <h1 className="text-2xl font-bold text-text-primary">Latest published slate</h1>
+        {slate && <ProductAge day={slate.date} generated={slate.generated_at} />}
         {slate ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">

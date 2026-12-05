@@ -7,7 +7,7 @@ A frozen LightGBM model predicts NBA points, rebounds and assists from prior gam
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-lightgrey)](pyproject.toml)
 
-[dbt docs](https://cbratkovics.github.io/nba-ai-ml/) · [Live site](https://nba-ai-ml.vercel.app) · [Evaluation](https://nba-ai-ml.vercel.app/ledger)
+[Publication status](https://nba-ai-ml.vercel.app/#publication) · [Incident history](docs/PUBLICATION.md) · [dbt docs](https://cbratkovics.github.io/nba-ai-ml/) · [Live site](https://nba-ai-ml.vercel.app) · [Evaluation](https://nba-ai-ml.vercel.app/ledger)
 
 ```mermaid
 flowchart LR
