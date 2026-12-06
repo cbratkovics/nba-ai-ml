@@ -187,3 +187,37 @@ def test_push_and_pull_products(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         "latest.json",
     ]
     assert (dest / "residuals" / "2026-01-14.parquet").read_bytes() == b"r"
+
+
+@pytest.mark.parametrize("duplicate_side", ["prediction", "actual"])
+def test_scoring_rejects_duplicate_player_game_keys(game_logs, tmp_path, duplicate_side):
+    d = pd.Timestamp(sorted(game_logs["game_date"].unique())[5])
+    preds = _predictions_from_actuals(game_logs, d)
+    if duplicate_side == "prediction":
+        preds = pd.concat([preds, preds.iloc[:1]], ignore_index=True)
+    else:
+        played = game_logs.loc[game_logs["game_date"] == d].iloc[:1]
+        game_logs = pd.concat([game_logs, played], ignore_index=True)
+    with pytest.raises(pd.errors.MergeError):
+        residuals.compute(d.date(), preds, game_logs, tmp_path)
+    assert not list(tmp_path.glob("*.parquet"))
+
+
+@pytest.mark.parametrize("bad_score", [float("nan"), float("inf")])
+def test_scoring_rejects_nonfinite_predictions(game_logs, tmp_path, bad_score):
+    d = pd.Timestamp(sorted(game_logs["game_date"].unique())[5])
+    preds = _predictions_from_actuals(game_logs, d)
+    preds.loc[0, "pred_ast"] = bad_score
+    with pytest.raises(ValueError, match="Non-finite"):
+        residuals.compute(d.date(), preds, game_logs, tmp_path)
+    assert not list(tmp_path.glob("*.parquet"))
+
+
+def test_scoring_rejects_missing_stat_on_matched_actual(game_logs, tmp_path):
+    d = pd.Timestamp(sorted(game_logs["game_date"].unique())[5])
+    preds = _predictions_from_actuals(game_logs, d)
+    game_logs = game_logs.astype({"ast": "float64"})
+    game_logs.loc[game_logs["game_date"] == d, "ast"] = float("nan")
+    with pytest.raises(ValueError, match="Non-finite actual"):
+        residuals.compute(d.date(), preds, game_logs, tmp_path)
+    assert not list(tmp_path.glob("*.parquet"))
