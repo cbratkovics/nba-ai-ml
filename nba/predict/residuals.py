@@ -29,6 +29,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from nba import config
@@ -109,10 +110,20 @@ def join_actuals(predictions: pd.DataFrame, game_logs: pd.DataFrame) -> pd.DataF
     ingested_games = set(game_logs["game_id"])
     predictions, _ = resolve(predictions, game_logs)
     df = predictions.merge(
-        actuals, on=["player_id", "resolved_game_id"], how="left", indicator=True
+        actuals,
+        on=["player_id", "resolved_game_id"],
+        how="left",
+        indicator=True,
+        validate="one_to_one",
     )
     df["has_actual"] = df["_merge"] == "both"
     df["game_ingested"] = df["resolved_game_id"].isin(ingested_games)
+    # A missing box score is expected. Missing stats on a matched row would silently
+    # reduce the MAE denominator while the daily count still includes that player.
+    for prefix, rows in (("pred", df), ("actual", df.loc[df["has_actual"]])):
+        values = rows[[f"{prefix}_{t}" for t in config.TARGETS]]
+        if not np.isfinite(values.to_numpy(dtype=float, na_value=np.nan)).all():
+            raise ValueError(f"Non-finite {prefix} stats in scoring inputs")
     for t in config.TARGETS:
         df[f"resid_{t}"] = df[f"actual_{t}"] - df[f"pred_{t}"]
     both_baselines = df[[f"{t}_mean_last10" for t in config.TARGETS]].notna().all(axis=1) & df[

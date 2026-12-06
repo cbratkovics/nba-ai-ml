@@ -7,6 +7,7 @@ import pytest
 
 from nba import config, nightly
 from nba.ingest import kaggle_dump, schedule
+from nba.predict import verify_scoring
 from nba.storage import hf, local
 from tests.conftest import TEAMS
 from tests.test_slate import fake_models
@@ -155,6 +156,13 @@ def test_full_night_writes_slate_then_residuals_next_day(
     assert {"2026-01-15.parquet", "rolling_metrics.json"} <= set(pushed["files"])
     assert pushed["message"] == "Nightly 2026-01-16"
     assert s2.products_revision == "prod-after"
+
+    day = date(2026, 1, 15)
+    pred, logs_path, scored, metrics = verify_scoring.inputs(day)
+    files = {name: root / name for name in (pred, scored, metrics)}
+    files[logs_path] = local.season_path(root / config.DATA_DIR, "2025-26")
+    evidence = verify_scoring.verify(day, files)
+    assert evidence["status"] == "verified" and evidence["n_with_actuals"] == 4
 
 
 def test_cli_writes_summary(

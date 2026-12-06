@@ -175,3 +175,19 @@ export alone does not refresh predictions, decisions or briefs.
    /decisions and /brief after the one-hour cache window. Confirm residuals on
    the following run once actuals are available. A missing file is not proof
    of a game-free date.
+
+For the scoring check, take the products SHA from the **following scheduled
+nightly** and pass the original slate date. For the December 5 recovery use
+`--date 2026-12-05`. The check reads the public dataset at that single commit.
+
+```sh
+python -m nba.predict.verify_scoring --date YYYY-MM-DD --revision PRODUCTS_SHA
+```
+
+Exit 0 means each slated game has matched actuals, the published residual rows
+match the dated predictions and box scores, and the single daily metrics line
+agrees with the daily and rolling 30-day calculations. Individual players can
+legitimately have no actual. Exit 2 means inputs, publication or actuals are
+still missing. A mismatch or read error fails the check. Use the product commit
+from the run to avoid comparing historical scores with later box-score revisions.
+This command does not regenerate predictions, publish data or dispatch a run.
