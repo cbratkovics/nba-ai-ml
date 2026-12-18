@@ -14,15 +14,53 @@
 {{ config(meta={'export': false}) }}
 
 with lines as (
-    select *
-    from {{ ref('slv_lines') }}
-    where player_id is not null
+    select
+        l.*,
+        coalesce(
+            l.source = 'api' and l.game_date = date '2026-12-16'
+            and l.capture_id = '2026-12-16-capture_policy_v1-schedule'
+            and l.snapshot_at_utc = timestamp '2026-12-16 09:00:47', false
+        ) as use_archive
+    from {{ ref('slv_lines') }} as l
+    where l.player_id is not null and not exists (
+            select 1
+            from {{ ref('int_ledger_quarantine') }} as q
+            where l.capture_id = q.capture_id and l.game_date = q.game_date and l.player_id = q.player_id
+                and l.source = q.source and l.book = q.book and l.market = q.market
+                and l.snapshot_at_utc = q.snapshot_at_utc
+        )
 ),
 
 predictions as (
-    select *
+    select *, false as use_archive
     from {{ ref('fct_prediction') }}
     where run_kind = 'nightly'
+
+    union all by name
+
+    -- The capture read the first published version. The replacement remains in
+    -- fct_prediction for ordinary forecast evaluation. Never mix the two rosters.
+    select
+        true as use_archive,
+        player_id,
+        date as game_date,
+        game_id,
+        game_id as box_score_game_id,
+        model_revision,
+        '{{ var("feature_version") }}' as feature_version,
+        player_name,
+        tip_off_utc,
+        cast(generated_at as timestamp) as prediction_generated_at,
+        games_played_season,
+        minutes_mean_last10,
+        input_staleness_days,
+        pred_pts,
+        pred_reb,
+        pred_ast,
+        pts_mean_last10 as baseline_last10_pts,
+        reb_mean_last10 as baseline_last10_reb,
+        ast_mean_last10 as baseline_last10_ast
+    from {{ ref('brz_ledger_archive') }}
 ),
 
 joined as (
@@ -54,7 +92,8 @@ joined as (
             when 'player_assists' then {{ var('ledger_edge_threshold_ast') }}
         end as threshold
     from lines as l
-    left join predictions as p on l.player_id = p.player_id and l.game_date = p.game_date
+    left join predictions as p
+        on l.player_id = p.player_id and l.game_date = p.game_date and l.use_archive = p.use_archive
 ),
 
 decided as (

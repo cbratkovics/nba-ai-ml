@@ -93,8 +93,8 @@ dispatch). The build runs only when the night ingested, scored or slated somethi
 (`python -m nba.warehouse.gate` reads `data/nightly_summary.json`); an off-season zero-row
 run prints `WAREHOUSE skip` and exits 0 without touching the warehouse. Without
 `MOTHERDUCK_TOKEN`, or with `DBT_TARGET=local`, both jobs build into `.duckdb/nba.duckdb`
-and upload it as a workflow artifact, so the warehouse never blocks on the owner's MotherDuck
-setup. CI builds the local target only and never holds the token.
+and keep the database on the runner. CI builds the local target only and never holds the
+MotherDuck token.
 
 ## ADR-0008 — Restatement lag is measured by the ingest (implemented; the mart builds weekly on MotherDuck)
 
@@ -530,7 +530,7 @@ is forced to `local`; a first `dbt build --full-refresh` creates the scratch war
 the published files, `nba.rehearsal stage-products` copies the night's products where
 `pull_products` would have put them, and the normal `dbt build --selector nightly` then runs
 as a genuine incremental pass over new nightly rows; `export_gold` runs; the publish step
-runs `--dry-run`; the DuckDB file, the export and both dbt logs are uploaded as an artifact.
+runs `--dry-run`. The warehouse artifact contains the export and both dbt logs.
 Nothing can reach Hugging Face: `nba.storage.hf` refuses to build a write client while
 `NBA_REHEARSAL` is set, and `tests/test_rehearsal.py` proves it.
 
@@ -731,8 +731,9 @@ and a captured night cannot be deleted from the record (the private repo keeps h
 **Private storage.** Raw lines, prices, capture records, the usage log and the
 recommendations live in the private dataset repo `cbratkovics/nba-lines` (The Odds API's
 terms permit storing the data and publishing derived values; they prohibit redistributing it
-as a raw data product). The warehouse loader pulls them with the token; CI has no token and
-builds the bronze copies empty and typed. `brz_lines`, `slv_lines` and `fct_paper_bet` are
+as a raw data product). The warehouse loader uses the token when available. Without it,
+the bronze copies are empty and typed. CI rebuilds the warehouse on the runner and
+shares no database between builds. `brz_lines`, `slv_lines` and `fct_paper_bet` are
 `meta: export: false` and never leave the warehouse; `mart_ledger*` carry aggregates only.
 
 **Matching.** Sportsbook names to `player_id` deterministically (`nba/lines/matching.py`):

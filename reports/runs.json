@@ -1,7 +1,7 @@
 {
   "description": "Run evidence for every 'ran' claim in the README, docs/DECISIONS.md and the workflow headers (ADR-0022). Append with scripts/record_run.py; tests/test_runs.py fails when a cited run id is missing here.",
   "repo": "cbratkovics/nba-ai-ml",
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-18",
   "runs": [
     {
       "run_id": 34665925555,
@@ -886,6 +886,62 @@
       "conclusion": "success",
       "started_at": "2026-12-05T02:08:08Z",
       "note": "Live capture for the December 4 Eastern game date. The private capture succeeded independently of the prediction workflow. No public settlement result is implied."
+    },
+    {
+      "run_id": 48003362196,
+      "workflow": "capture.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "f4d1443",
+      "conclusion": "success",
+      "started_at": "2026-12-08T06:34:36Z",
+      "note": "Scheduled capture completed before a forecast was published for the December 8 game date."
+    },
+    {
+      "run_id": 48167362493,
+      "workflow": "nightly.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "f4d1443",
+      "conclusion": "failure",
+      "started_at": "2026-12-08T21:37:47Z",
+      "target": "motherduck",
+      "pushed": "cbratkovics/nba-game-logs@afb94e53",
+      "note": "The first December 8 slate was published after capture. The ordering check blocked the warehouse export."
+    },
+    {
+      "run_id": 49719412166,
+      "workflow": "nightly.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "f4d1443",
+      "conclusion": "failure",
+      "started_at": "2026-12-16T04:35:04Z",
+      "target": "motherduck",
+      "pushed": "cbratkovics/nba-game-logs@9b50348f",
+      "note": "The first December 16 forecast was published before capture. The warehouse export was blocked by the earlier ordering failure."
+    },
+    {
+      "run_id": 49759030153,
+      "workflow": "capture.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "f4d1443",
+      "conclusion": "success",
+      "started_at": "2026-12-16T09:00:18Z",
+      "note": "The December 16 capture pulled the first published slate for that game date."
+    },
+    {
+      "run_id": 49887726289,
+      "workflow": "nightly.yml",
+      "event": "schedule",
+      "branch": "main",
+      "commit": "f4d1443",
+      "conclusion": "failure",
+      "started_at": "2026-12-16T19:42:36Z",
+      "target": "motherduck",
+      "pushed": "cbratkovics/nba-game-logs@a4ab6b63",
+      "note": "A second publication replaced the dated December 16 forecast after capture. The ordering check blocked the warehouse export."
     }
   ],
   "hf_commits": [

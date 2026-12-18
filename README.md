@@ -11,9 +11,9 @@ A frozen LightGBM model predicts NBA points, rebounds and assists from prior gam
 
 ```mermaid
 flowchart LR
-    S["Sources<br/>HF dataset files · committed reports · private lines"] --> B["Bronze<br/>15 typed copies"]
+    S["Sources<br/>HF dataset files · committed reports · private lines"] --> B["Bronze<br/>16 typed copies"]
     B --> V["Silver<br/>6 grain-enforced, incremental"]
-    V --> I["Intermediate<br/>23 features in SQL"]
+    V --> I["Intermediate<br/>23 features in SQL and ledger quarantine"]
     M["Python feature module<br/>asof_v1, the one that serves"] -.parity proof.- I
     V --> G["Gold<br/>19 contracted marts"]
     G --> E["Exposures<br/>6 site pages · agent · HF gold/ export · analyses · private ledger view"]
@@ -26,7 +26,7 @@ flowchart LR
 - **Contracts** on every gold model and the silver table all of them read. [→](#contracts)
 - **Reconciliation**: marts recompute the replay and match its reports to float noise, and `metrics.json` within 0.0022. [→](#reconciliation-to-committed-artifacts)
 - **Feature parity**: 23 features in SQL equal the Python module over 130,414 rows; tolerance set from the measurement. [→](#feature-parity)
-- **Tests**: 93 data tests and a unit test of the settlement rule; a reconciliation failure blocks the gold export. [→](#tests)
+- **Tests**: 94 data tests and a unit test of the settlement rule; a reconciliation failure blocks the gold export. [→](#tests)
 - **Run evidence**: "ran" means a recorded run id; counts are rendered from the manifest. [→](#run-evidence)
 - **Pre-registered out-of-sample evaluation** against market lines, behind a credit guard, reported with n and intervals. [→](#pre-registered-out-of-sample-evaluation)
 
@@ -40,7 +40,7 @@ Every claim above, with its artifact keys and decision records ([docs/DECISIONS.
 
 ### Contracts
 
-Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->41 models (15 bronze, 6 silver, 1 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 93 data tests (15 singular, 78 generic), 1 unit test, 14 sources, 11 exposures, 886 documented columns<!-- /dbt-counts -->. Pull requests use DuckDB locally on the runner, with slim CI when a cached main build is available. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
+Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->43 models (16 bronze, 6 silver, 2 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 94 data tests (16 singular, 78 generic), 1 unit test, 15 sources, 11 exposures, 922 documented columns<!-- /dbt-counts -->. Every pull request rebuilds the full warehouse in a fresh local DuckDB so timestamp checks see current files. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
 
 ### Reconciliation to committed artifacts
 
@@ -52,7 +52,7 @@ The model's 23 `asof_v1` features are rendered in SQL (`int_player_game_features
 
 ### Tests
 
-93 data tests (15 singular, 78 generic) and one dbt unit test. The unit test fixes the paper-ledger settlement rule on constructed rows: `pending` while the game's box score is absent, `void` only when the box score exists and the player has no row in it, and a row with any minutes played, even under one, stands (ADR-0030). Two singular tests enforce the ledger's timestamp rule: no entry whose prediction was generated after its line, none whose line was read after tip-off (ADR-0031). The Python suite runs the dbt proofs on fixture rows as well: two opening nights end to end, a restatement inside the lookback, the parity test, and the exposures kept in step with the pages.
+94 data tests (16 singular, 78 generic) and one dbt unit test. The unit test fixes the paper-ledger settlement rule on constructed rows: `pending` while the game's box score is absent, `void` only when the box score exists and the player has no row in it, and a row with any minutes played, even under one, stands (ADR-0030). Two singular tests enforce the ledger's timestamp rule: no entry whose prediction was generated after its line, none whose line was read after tip-off (ADR-0031). The Python suite runs the dbt proofs on fixture rows as well: two opening nights end to end, a restatement inside the lookback, the parity test, and the exposures kept in step with the pages.
 
 ### Run evidence
 
@@ -238,7 +238,7 @@ reports/             metrics, replay, policy, drift reference and calibration, f
 scripts/             check_dbt_descriptions, render_dbt_counts (README counts from the manifest), record_run (runs.json)
 AUDIT.md             read-only audit before the template pass (2026-09-15); docs/AE_AUDIT.md is the analytics-engineering audit (2026-10-09)
 tests/               unit tests and recorded agent traces
-.github/workflows/   ci (ruff, sqlfluff, tests, dbt slim CI, docs to Pages), nightly (+ warehouse step, rehearsal input), warehouse (weekly full refresh), capture (daily lines behind the credit guard), train, replay, agent, agent-eval, probe-nba-api
+.github/workflows/   ci (ruff, sqlfluff, tests, full dbt build, docs to Pages), nightly (+ warehouse step, rehearsal input), warehouse (weekly full refresh), capture (daily lines behind the credit guard), train, replay, agent, agent-eval, probe-nba-api
 ```
 
 </details>

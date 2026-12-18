@@ -107,9 +107,51 @@ def load(root: Path = DEFAULT_ROOT, revision: str | None = None, season: str | N
                 for f in sorted(src.iterdir()):
                     if f.is_file():
                         shutil.copyfile(f, dest / f.name)
-    load_private_lines(root)
+    n_lines = load_private_lines(root)
+    stage_capture_archive(root, n_lines)
     write_features(root)
     return write_manifest(root, sha, season)
+
+
+# At capture, the dataset revision printed by the pull step in Actions run 49759030153
+# was exactly the first 2026-12-16 slate from run 49719412166. The second run replaced
+# that date's file. Never replace the current forecast, residuals or public products.
+CAPTURE_REVISION = "9b50348f4391778516d5b99249ecab917e8d9e1e"
+
+
+def stage_capture_archive(root: Path, n_lines: int | None) -> None:
+    """Stage only the original, independently recorded pre-capture forecast for the ledger."""
+    import pandas as pd
+    from huggingface_hub import hf_hub_download
+
+    day = "2026-12-16"
+    archive = root / "ledger_archive" / f"{day}.parquet"
+    archive.unlink(missing_ok=True)
+    if not n_lines or not (root / config.LINES_DIR / archive.name).is_file():
+        return
+    path = hf_hub_download(
+        config.HF_DATASET_REPO,
+        filename=f"{config.HF_PREDICTIONS_PREFIX}/{archive.name}",
+        repo_type="dataset",
+        revision=CAPTURE_REVISION,
+        token=config.hf_token(),
+    )
+    frame = pd.read_parquet(path)
+    generated = pd.to_datetime(frame["generated_at"], utc=True)
+    if (
+        len(frame) != 396
+        or frame["player_id"].nunique() != 396
+        or set(frame["date"].astype(str)) != {day}
+        or set(frame["model_revision"]) != {config.MODEL_REVISION}
+        or not frame["game_id"].astype(str).str.fullmatch(r"002[0-9]{7}").all()
+        or generated.isna().any()
+        or generated.nunique() != 1
+        or not generated.iloc[0] < pd.Timestamp("2026-12-16T09:00:47Z")
+    ):
+        raise ValueError("Inconsistent pre-capture archive, refusing ledger substitution")
+    archive.parent.mkdir(exist_ok=True)
+    shutil.copyfile(path, archive)
+    print(f"LOAD ledger archive: {day} at {CAPTURE_REVISION}")
 
 
 def write_features(root: Path) -> int:
@@ -124,7 +166,7 @@ def write_features(root: Path) -> int:
 
 def load_private_lines(root: Path) -> int | None:
     """Pull lines/ and captures/ from the private lines repo (ADR-0031) when a token is present;
-    without one (CI, a fork) the families stay absent and bronze renders them empty and typed.
+    without one the families stay absent and bronze renders them empty and typed.
     Returns the number of line files, or None when the repo was not reachable."""
     from huggingface_hub.utils import HfHubHTTPError
 

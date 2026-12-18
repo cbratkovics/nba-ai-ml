@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: int_ledger_quarantine
+    description: Matched lines with a confirmed ordering incident and no pre-capture forecast. Kept for coverage only.
+    columns:
+      - { name: game_date, description: Eastern game date }
+      - { name: season, description: Season label }
+      - { name: capture_id, description: Original capture identifier }
+      - { name: source, description: Line source }
+      - { name: book, description: Book identifier }
+      - { name: market, description: Market identifier }
+      - { name: player_id, description: Matched player identifier }
+      - { name: snapshot_at_utc, description: Unmodified snapshot timestamp }
+      - { name: prediction_generated_at, description: Unmodified late prediction timestamp }
+      - { name: line_before_tipoff, description: Whether capture preceded tip-off }

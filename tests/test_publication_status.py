@@ -59,3 +59,14 @@ def test_source_and_optional_brief_warnings_do_not_erase_publication():
     result = report(ENV, dict(SLATE, agent=dict(status="agent_unavailable")), stale)
     assert len(result["warnings"]) == 4 and result["status"] == "warning"
     assert result["products_revision"] == "revision"
+
+
+def test_rerun_reports_preservation_separately_from_new_publication():
+    prior = dict(
+        SLATE,
+        products_pushed=DAILY,
+        slate={"status": "preserved", "n_players": 12},
+        decisions={"status": "preserved"},
+    )
+    assert report(ENV, prior, FRESH)["status"] == "warning"
+    assert report(ENV, dict(prior, decisions={}), FRESH)["status"] == "incident"

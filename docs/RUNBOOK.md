@@ -146,8 +146,8 @@ A dispatched run with `publish: true` (the default) pushes `gold/`; record the r
 ## Rehearsing before a change (ADR-0028)
 
 Actions → Nightly → Run workflow → `rehearsal: true` (optionally a `date`). It runs the full
-nightly path on a synthetic game night: nothing is pushed, the warehouse builds into a local
-file uploaded as `warehouse-local-<run id>`, and the publish step only lists files. Use it
+nightly path on a synthetic game night. The publish step only lists files. The artifact
+`warehouse-local-<run id>` contains exportable marts and build logs. Use it
 after any change to the warehouse steps of `nightly.yml`, the loader, the selector or the
 publisher.
 

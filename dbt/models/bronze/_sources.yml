@@ -30,6 +30,11 @@ sources:
         meta:
           formatter: template
           external_location: "read_parquet('{{ var('warehouse_root') }}/predictions/*.parquet', filename = true, union_by_name = true)"
+      - name: ledger_archive
+        description: Immutable pre-capture forecast for the December 16 incident from the revision recorded by the capture run.
+        meta:
+          formatter: template
+          external_location: "read_parquet('{{ var('warehouse_root') }}/ledger_archive/*.parquet', filename = true)"
       - name: residuals
         description: residuals/<date>.parquet, the nightly residuals per date (empty until the first in-season run).
         meta:
@@ -79,7 +84,7 @@ sources:
     description: >
       Raw sportsbook lines and capture records from the private lines repo
       cbratkovics/nba-lines (ADR-0031), pulled by the warehouse loader when a token is
-      present; absent otherwise (CI), when the bronze copies render empty and typed. Never
+      present. Without a token the bronze copies render empty and typed. Never
       exported: only aggregates leave the warehouse.
     loader: python -m nba.warehouse.load (private repo, HF_TOKEN)
     meta:

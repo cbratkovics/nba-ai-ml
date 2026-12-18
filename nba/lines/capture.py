@@ -227,12 +227,16 @@ def run(
     trigger: str,
     use_reserve: bool = False,
     pull: bool = True,
+    require_slate: bool = False,
     dry_run: bool = False,
     api: OddsApi | None = None,
     now: datetime | None = None,
 ) -> Capture:
     now = now or datetime.now(UTC)
-    snapshot = snapshot_time(d) if trigger == "schedule" else now
+    # A delayed cron can wake up on the next Eastern date, before that night's slate.
+    # Never pull tomorrow's lines early. Dispatch still uses its actual execution time.
+    scheduled = snapshot_time(d)
+    snapshot = now
     cap = Capture(
         capture_id=f"{d.isoformat()}-{POLICY_VERSION}-{trigger}",
         date=d.isoformat(),
@@ -240,6 +244,10 @@ def run(
         policy_version=POLICY_VERSION,
         snapshot_at_utc=now.isoformat(timespec="seconds"),
     )
+    if trigger == "schedule" and now < scheduled and not dry_run:
+        cap.status = "deferred"
+        print(f"CAPTURE {d}: before the scheduled window, no requests or writes")
+        return cap
     captures_dir = root / config.CAPTURES_DIR
     captures_dir.mkdir(parents=True, exist_ok=True)
     cap_path = captures_dir / f"{d.isoformat()}.json"
@@ -323,6 +331,35 @@ def run(
             f"{out_of_season} out of season)"
         )
         return cap
+
+    # A delayed nightly can also miss its slot. Check the dated product before spending
+    # credits. Verify the generation time too, in case it arrived during this run.
+    if trigger == "schedule" and require_slate and not dry_run:
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import RemoteEntryNotFoundError
+
+        try:
+            path = hf_hub_download(
+                config.HF_DATASET_REPO,
+                filename=f"{config.HF_PREDICTIONS_PREFIX}/{d}.parquet",
+                repo_type="dataset",
+                token=config.hf_token(),
+            )
+        except RemoteEntryNotFoundError:
+            ready = False
+        else:
+            slate = pd.read_parquet(path, columns=["date", "generated_at"])
+            times = pd.to_datetime(slate["generated_at"], utc=True)
+            ready = (
+                set(slate["date"].astype(str)) == {str(d)}
+                and (times < pd.Timestamp(cap.snapshot_at_utc)).all()
+            )
+        if not ready:
+            cap.status = "refused"
+            cap.notes.append("no published slate at capture")
+            save(final=True)
+            print(f"CAPTURE {d}: REFUSED before priced calls, no published slate")
+            return cap
 
     # 3. the guard, once, for the whole plan
     per_event = event_odds_cost(len(config.ODDS_MARKETS), len(config.ODDS_BOOKMAKERS))
@@ -419,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         d,
         args.root,
         trigger=args.trigger,
+        require_slate=args.trigger == "schedule",
         use_reserve=args.use_reserve,
         pull=not args.no_pull,
         dry_run=args.dry_run,

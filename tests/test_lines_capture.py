@@ -293,3 +293,30 @@ def test_classification_lists_every_event_with_a_verdict(game_logs: pd.DataFrame
     }
     plan, started, out_of_season = capture.plan_events(events, D, SNAPSHOT)
     assert [e["id"] for e in plan] == ["late"] and started == 1 and out_of_season == 1
+
+
+def test_delayed_cron_cannot_capture_the_next_date_early(root: Path) -> None:
+    api = FakeApi([], {})
+    cap = capture.run(D, root, trigger="schedule", api=api, now=SNAPSHOT.replace(hour=6))
+    assert cap.status == "deferred"
+    assert not api.calls and not PUSHES
+
+
+def test_missing_slate_blocks_priced_calls(
+    root: Path, game_logs: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events, odds, _, _ = _events_and_odds(game_logs)
+    api = FakeApi(events, odds)
+    import httpx
+    from huggingface_hub.errors import RemoteEntryNotFoundError
+
+    def missing(*a, **kw):
+        raise RemoteEntryNotFoundError(
+            "No dated slate",
+            response=httpx.Response(404, request=httpx.Request("GET", "https://example.org")),
+        )
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", missing)
+    cap = capture.run(D, root, trigger="schedule", api=api, now=SNAPSHOT, require_slate=True)
+    assert cap.status == "refused" and api.calls == ["events"]
+    assert cap.n_calls_ok == cap.charged == 0

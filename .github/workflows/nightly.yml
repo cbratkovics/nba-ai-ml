@@ -11,8 +11,8 @@ name: Nightly ingest, residuals, slate
 #   6. warehouse (fixed decision 7): when the run ingested, scored or slated anything, load
 #      the Hugging Face files and build the incremental silver models with their parents and
 #      children (bronze copies, snapshot, gold, tests) on MotherDuck (`nba`, MOTHERDUCK_TOKEN);
-#      without the token, or with DBT_TARGET=local, build into a local DuckDB file and upload
-#      it as a workflow artifact. Then export the gold marts and push them to gold/ in the
+#      without the token, or with DBT_TARGET=local, build into a runner-local DuckDB file.
+#      Then export the gold marts and push them to gold/ in the
 #      dataset repo. Off-season zero-row runs skip the build and exit 0. A weekly full refresh
 #      is warehouse.yml. Tests with severity warn open a `warehouse-warn` issue (ADR-0026).
 #
@@ -21,8 +21,8 @@ name: Nightly ingest, residuals, slate
 #
 # Dispatch with `rehearsal: true` to run steps 3 to 6 on a synthetic game night without
 # pushing anything (nba/rehearsal.py, ADR-0028): the slate, decisions and drift report are
-# written locally, the warehouse builds into a local DuckDB file that is uploaded as an
-# artifact, and the publish step only lists what it would push.
+# written locally. Only the exportable marts and build logs go in the warehouse artifact.
+# The publish step only lists what it would push.
 
 on:
   schedule:
@@ -38,7 +38,7 @@ on:
         type: boolean
         default: false
       rehearsal_target:
-        description: "Warehouse target for a rehearsal: local (DuckDB file uploaded as an artifact) or motherduck (a scratch database nba_rehearsal, dropped afterwards)"
+        description: "Warehouse target for a rehearsal: local (runner-only DuckDB) or motherduck (a scratch database nba_rehearsal, dropped afterwards)"
         required: false
         default: "local"
 
@@ -221,13 +221,12 @@ jobs:
           NBA_REHEARSAL: "1"
         run: python -m nba.warehouse.publish --export-dir data/warehouse/export --dry-run
 
-      - name: Upload the local warehouse file (fallback target or rehearsal)
+      - name: Upload exports and build logs (fallback target or rehearsal)
         if: steps.gate.outputs.verdict == 'build' && (steps.target.outputs.target == 'local' || inputs.rehearsal)
         uses: actions/upload-artifact@v4
         with:
           name: warehouse-local-${{ github.run_id }}
           path: |
-            .duckdb/nba.duckdb
             data/warehouse/export/
             dbt.log
             dbt-rehearsal-first-pass.log

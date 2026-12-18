@@ -75,6 +75,9 @@ models:
       - { name: tip_off_utc, description: scheduled tip-off in UTC }
       - { name: event_id, description: The Odds API event id when the schedule came from it (ADR-0029) }
       - { name: schedule_source, description: kaggle_dump or odds_api }
+  - name: brz_ledger_archive
+    description: Dated pre-capture slate used only to pair a recorded snapshot with its original predictions.
+    columns: *prediction_columns
   - name: brz_residuals
     description: Typed copy of the nightly residual files; empty until the first in-season run.
     columns: &residual_columns

@@ -28,3 +28,26 @@ The nightly and weekly workflows write an Actions summary and a `publication-<ru
 **Evidence.** [Nightly run 47398531066](https://github.com/cbratkovics/nba-ai-ml/actions/runs/47398531066) failed while resolving an undecided team in the season schedule. The incremental warehouse and gold publication steps were skipped. No conclusion about game availability follows from a missing file.
 
 **Mitigation and verification.** [PR #13](https://github.com/cbratkovics/nba-ai-ml/pull/13) scopes resolution to the requested date and still rejects unresolved participants on that date. At the December 4 checkpoint, post-fix delivery was unverified. To confirm recovery, check the [game-night product revision, dated files, gold export and following residuals](RUNBOOK.md#recovering-a-missing-nightly-publication). Never backdate a forecast to fill the gap.
+
+## December 2026 · Capture ordering and recovery
+
+The 20:00 UTC schedule describes a requested start. The runner can wake on a different
+Eastern date. The ledger uses observed timestamps and keeps both order checks blocking.
+
+- On December 8 the morning capture preceded the first published slate. The warehouse
+  isolates those pairings in `int_ledger_quarantine`. They count toward late and
+  ineligible coverage and never receive an outcome. The scope is tied to the recorded
+  snapshot and the [forecast run](https://github.com/cbratkovics/nba-ai-ml/actions/runs/48167362493).
+- On December 16 the capture pulled the exact revision published by the
+  [first forecast run](https://github.com/cbratkovics/nba-ai-ml/actions/runs/49719412166).
+  A later run replaced the dated file. The warehouse stages the first slate separately
+  for that snapshot, verifies its date, roster size, identifiers, model and timestamp,
+  and keeps the published replacement in the standard prediction and residual tables.
+  The loader leaves both source revisions intact.
+- Scheduled capture defers before its window and refuses priced requests without a
+  dated pre-capture slate. Repeat publications retain existing forecasts and decisions.
+  Detailed rows stay in the private output. Public logs report totals.
+
+A change to the registered quarantine count, a missing archive for the recorded capture,
+or a new ordering violation blocks the build. Run the full build with the private feed
+to verify recovery. A cached build or an empty private feed cannot verify the incident.

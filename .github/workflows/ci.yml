@@ -49,10 +49,7 @@ jobs:
 
   dbt:
     # The warehouse on the local DuckDB target only; never a MotherDuck build here.
-    # Slim CI: pushes to main do a full build and save the manifest + DuckDB file to the
-    # Actions cache; every other run restores that state and builds only `state:modified+`,
-    # deferring unmodified upstream models to the restored file. No cached state (first run,
-    # or the cache evicted after seven days without access) falls back to a full build.
+    # Build from current inputs on every run. Keep the database on this runner.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -73,25 +70,10 @@ jobs:
       - name: Load the warehouse sources from Hugging Face
         run: python -m nba.warehouse.load --root data/warehouse
 
-      - name: Restore the last main build (slim-CI state)
-        if: ${{ github.ref != 'refs/heads/main' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: .dbt-state
-          key: dbt-local-state-${{ github.sha }}
-          restore-keys: dbt-local-state-
-
       - name: dbt build (local DuckDB)
         run: |
           mkdir -p .duckdb
-          if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -f .dbt-state/manifest.json ] && [ -f .dbt-state/nba.duckdb ]; then
-            echo "slim build: state:modified+ against main@$(cat .dbt-state/commit)"
-            cp .dbt-state/nba.duckdb .duckdb/nba.duckdb
-            dbt build --project-dir dbt --profiles-dir dbt --select state:modified+ --defer --state "$PWD/.dbt-state" --full-refresh
-          else
-            echo "full local build (main, or no cached slim-CI state)"
-            dbt build --project-dir dbt --profiles-dir dbt --full-refresh
-          fi
+          dbt build --project-dir dbt --profiles-dir dbt --full-refresh
 
       - name: dbt docs generate
         run: |
@@ -100,20 +82,6 @@ jobs:
 
       - name: Every model, seed, snapshot, column and source is described
         run: python scripts/check_dbt_descriptions.py
-
-      - name: Save this build as the slim-CI state (main only)
-        if: ${{ github.ref == 'refs/heads/main' }}
-        run: |
-          mkdir -p .dbt-state
-          cp dbt/target/manifest.json .dbt-state/manifest.json
-          cp .duckdb/nba.duckdb .dbt-state/nba.duckdb
-          git rev-parse HEAD > .dbt-state/commit
-
-      - uses: actions/cache/save@v4
-        if: ${{ github.ref == 'refs/heads/main' }}
-        with:
-          path: .dbt-state
-          key: dbt-local-state-${{ github.sha }}
 
       - name: Upload the docs site
         uses: actions/upload-pages-artifact@v3
