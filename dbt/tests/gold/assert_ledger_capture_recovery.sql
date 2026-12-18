@@ -45,6 +45,7 @@ cross join quarantine as q
 cross join archive as a
 cross join ledger as l
 where q.valid_pairs > 0 or l.leaks > 0
+    or (a.originals > 0 and (o.first_night = 0 or o.second_night = 0))
     or (o.first_night > 0 and (o.first_night <> 31 or q.isolated <> 31))
     or (o.second_night > 0 and (
         a.originals <> 396 or a.players <> 396 or a.pre_capture <> 396 or l.paired = 0 or l.retained <> o.matched_rows

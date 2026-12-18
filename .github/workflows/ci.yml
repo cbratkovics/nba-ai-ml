@@ -51,7 +51,8 @@ jobs:
     # The warehouse on the local DuckDB target only; never a MotherDuck build here.
     # Slim CI: pushes to main do a full build and save the manifest + DuckDB file to the
     # Actions cache; every other run restores that state and builds only `state:modified+`,
-    # deferring unmodified upstream models to the restored file. No cached state (first run,
+    # deferring unmodified upstream models to the restored file. A changed ledger also
+    # rebuilds its parents so the order checks see new snapshots. No cached state (first run,
     # or the cache evicted after seven days without access) falls back to a full build.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -87,7 +88,14 @@ jobs:
           if [ "$GITHUB_REF" != "refs/heads/main" ] && [ -f .dbt-state/manifest.json ] && [ -f .dbt-state/nba.duckdb ]; then
             echo "slim build: state:modified+ against main@$(cat .dbt-state/commit)"
             cp .dbt-state/nba.duckdb .duckdb/nba.duckdb
-            dbt build --project-dir dbt --profiles-dir dbt --select state:modified+ --defer --state "$PWD/.dbt-state" --full-refresh
+            selection=("state:modified+")
+            ledger=$(dbt --quiet ls --project-dir dbt --profiles-dir dbt --state "$PWD/.dbt-state" \
+              --resource-type model --select 'state:modified+,fct_paper_bet' --output name)
+            if grep -qx fct_paper_bet <<< "$ledger"; then
+              echo "changed ledger: rebuild the current prediction and capture inputs"
+              selection+=("+fct_paper_bet+")
+            fi
+            dbt build --project-dir dbt --profiles-dir dbt --select "${selection[@]}" --defer --state "$PWD/.dbt-state" --full-refresh
           else
             echo "full local build (main, or no cached slim-CI state)"
             dbt build --project-dir dbt --profiles-dir dbt --full-refresh
