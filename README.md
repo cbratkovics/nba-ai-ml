@@ -233,7 +233,7 @@ nba/
   ledger/            the pre-registered rule, its replay evidence, the private recommendations view (ADR-0030)
 frontend/            Next.js pages over the published files; /, /replay, /decisions and /ledger read the gold JSON exports first and the product files as fallback (ADR-0033)
 dbt/                 medallion warehouse (bronze/silver/intermediate/gold, snapshot, seeds, selectors.yml, exposures.yml, tests, docs overview)
-docs/                reconciliation.md, agent.md, DECISIONS.md, RUNBOOK.md, AE_AUDIT.md, STORIES.md, RESUME.md, DATASET_CARD.md, MODEL_CARD.md
+docs/                reconciliation.md, agent.md, DECISIONS.md, RUNBOOK.md, AE_AUDIT.md, STORIES.md, DATASET_CARD.md, MODEL_CARD.md
 reports/             metrics, replay, policy, drift reference and calibration, feature parity, ledger rule evidence, provenance, agent evals, golden set, pass rates, runs.json (run evidence)
 scripts/             check_dbt_descriptions, render_dbt_counts (README counts from the manifest), record_run (runs.json)
 AUDIT.md             read-only audit before the template pass (2026-09-15); docs/AE_AUDIT.md is the analytics-engineering audit (2026-10-09)
