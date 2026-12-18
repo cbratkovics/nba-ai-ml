@@ -460,8 +460,7 @@ Marts to pick from (each with grain, formula, additivity and anti-use in `docs/M
    target, segment_kind, segment); segments: rest-days bucket (0, 1, 2, 3+), home/away,
    minutes band (10–20, 20–30, 30+), season position from `dim_date`, player tenure
    (`prior_games` quartile). Model and baseline MAE as sum(|err|)/n, plus n. Shows where the
-   model is weak; the strongest reviewer story. Not additive across segments of different
-   kinds.
+   model is weak. Counts cannot be added across different segment kinds.
 2. **`fct_team_game`** and **`mart_team_season`** — team-game rollup from `fct_player_game`
    (pts, fgm/fga, fg3m/fg3a, ftm/fta, reb, ast, tov, players used, result from `dim_game`), then
    season rates as ratio of sums (FG%, 3P%, FT%, AST/TOV). The test for average-of-averages:
@@ -553,7 +552,7 @@ exposures) → how trust is established (contracts, reconciliation, unit tests, 
 ML and agent as consumers. Keep the `pass-rates` markers (`agent-eval.yml` rewrites between
 them; `test_agent_pass_rates.py` checks them) and the Limitations section as it is. Evidence
 tables move to `docs/EVIDENCE.md`. "How this was built" paragraph. `docs/STORIES.md` gains
-the new citable facts with keys; `docs/RESUME.md` holds the two bullets and three stories.
+the new findings and their artifact keys.
 
 ## 7. Open questions
 
