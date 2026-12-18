@@ -166,7 +166,7 @@ def write_features(root: Path) -> int:
 
 def load_private_lines(root: Path) -> int | None:
     """Pull lines/ and captures/ from the private lines repo (ADR-0031) when a token is present;
-    without one (CI, a fork) the families stay absent and bronze renders them empty and typed.
+    without one the families stay absent and bronze renders them empty and typed.
     Returns the number of line files, or None when the repo was not reachable."""
     from huggingface_hub.utils import HfHubHTTPError
 

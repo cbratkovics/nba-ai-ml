@@ -42,3 +42,22 @@ def test_export_requires_successful_build(tmp_path: Path, workflow: str, build_e
     else:
         assert len(calls) == 2 and calls[1].startswith("run-operation export_gold ")
         assert "--target-path target/export" in calls[1]
+
+
+def test_warehouse_database_stays_on_runner() -> None:
+    workflows = config.REPO_ROOT / ".github" / "workflows"
+    ci_steps = yaml.safe_load((workflows / "ci.yml").read_text())["jobs"]["dbt"]["steps"]
+    assert not any(s.get("uses", "").startswith("actions/cache") for s in ci_steps)
+    assert any("dbt build " in s.get("run", "") and "--full-refresh" in s["run"] for s in ci_steps)
+    for workflow, expected in {
+        "nightly": {"data/warehouse/export/", "dbt.log", "dbt-rehearsal-first-pass.log"},
+        "warehouse": {"dbt.log"},
+    }.items():
+        jobs = yaml.safe_load((workflows / f"{workflow}.yml").read_text())["jobs"]
+        (upload,) = (
+            step["with"]
+            for job in jobs.values()
+            for step in job["steps"]
+            if step.get("with", {}).get("name", "").startswith("warehouse-local-")
+        )
+        assert set(upload["path"].splitlines()) == expected

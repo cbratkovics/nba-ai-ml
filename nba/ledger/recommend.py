@@ -184,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
 
         hf.pull_products(args.root)
         store.pull(args.root)
-    rows = build(load_lines(args.root, d), load_predictions(args.root, d), d)
+    lines = load_lines(args.root, d)
+    if lines.empty:
+        print(f"RECOMMEND {d}: no captured lines, no recommendations written")
+        return 0
+    rows = build(lines, load_predictions(args.root, d), d)
     path = write(args.root, d, rows, push=not args.no_push)
     bets = [r for r in rows if r["decision"] != "pass"]
     print(f"RECOMMEND {d}: {len(rows)} matched lines, {len(bets)} paper bets; {AVAILABILITY_NOTE}")

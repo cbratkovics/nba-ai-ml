@@ -84,7 +84,7 @@ sources:
     description: >
       Raw sportsbook lines and capture records from the private lines repo
       cbratkovics/nba-lines (ADR-0031), pulled by the warehouse loader when a token is
-      present; absent otherwise (CI), when the bronze copies render empty and typed. Never
+      present. Without a token the bronze copies render empty and typed. Never
       exported: only aggregates leave the warehouse.
     loader: python -m nba.warehouse.load (private repo, HF_TOKEN)
     meta:

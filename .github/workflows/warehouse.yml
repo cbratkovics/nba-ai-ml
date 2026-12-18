@@ -1,7 +1,7 @@
 name: Warehouse full refresh
 
 # Weekly (Sundays 06:00 UTC) and on demand: rebuild every warehouse model from scratch on
-# MotherDuck (`nba`, MOTHERDUCK_TOKEN), or into a local DuckDB file uploaded as an artifact
+# MotherDuck (`nba`, MOTHERDUCK_TOKEN), or into a runner-local DuckDB file
 # when the token is absent or DBT_TARGET=local (fixed decision 7). The nightly job only
 # builds the incremental models; this is where a restatement older than the 14-day lookback,
 # a model-SQL change, or a new season gets picked up. Also exports and pushes the gold marts.
@@ -102,13 +102,12 @@ jobs:
         run: |
           { echo "## Warehouse full refresh (${{ steps.target.outputs.target }})"; grep -E "^.*Done\. PASS=" dbt.log || echo "(no dbt summary line)"; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the local warehouse file (fallback target only)
+      - name: Upload the build log (fallback target only)
         if: ${{ always() && steps.target.outputs.target == 'local' }}
         uses: actions/upload-artifact@v4
         with:
           name: warehouse-local-${{ github.run_id }}
           path: |
-            .duckdb/nba.duckdb
             dbt.log
           if-no-files-found: warn
 

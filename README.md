@@ -40,7 +40,7 @@ Every claim above, with its artifact keys and decision records ([docs/DECISIONS.
 
 ### Contracts
 
-Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->43 models (16 bronze, 6 silver, 2 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 94 data tests (16 singular, 78 generic), 1 unit test, 15 sources, 11 exposures, 922 documented columns<!-- /dbt-counts -->. Pull requests use DuckDB locally on the runner, with slim CI when a cached main build is available. Changes affecting the paper ledger also rebuild its inputs so timestamp checks see current files. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
+Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->43 models (16 bronze, 6 silver, 2 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 94 data tests (16 singular, 78 generic), 1 unit test, 15 sources, 11 exposures, 922 documented columns<!-- /dbt-counts -->. Every pull request rebuilds the full warehouse in a fresh local DuckDB so timestamp checks see current files. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
 
 ### Reconciliation to committed artifacts
 
@@ -238,7 +238,7 @@ reports/             metrics, replay, policy, drift reference and calibration, f
 scripts/             check_dbt_descriptions, render_dbt_counts (README counts from the manifest), record_run (runs.json)
 AUDIT.md             read-only audit before the template pass (2026-09-15); docs/AE_AUDIT.md is the analytics-engineering audit (2026-10-09)
 tests/               unit tests and recorded agent traces
-.github/workflows/   ci (ruff, sqlfluff, tests, dbt slim CI, docs to Pages), nightly (+ warehouse step, rehearsal input), warehouse (weekly full refresh), capture (daily lines behind the credit guard), train, replay, agent, agent-eval, probe-nba-api
+.github/workflows/   ci (ruff, sqlfluff, tests, full dbt build, docs to Pages), nightly (+ warehouse step, rehearsal input), warehouse (weekly full refresh), capture (daily lines behind the credit guard), train, replay, agent, agent-eval, probe-nba-api
 ```
 
 </details>

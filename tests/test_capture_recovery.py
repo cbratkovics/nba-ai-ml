@@ -57,6 +57,7 @@ def test_historical_slate_is_pinned_and_validated(tmp_path, monkeypatch):
 
 def test_recommendation_rows_stay_out_of_logs(tmp_path, capsys, monkeypatch):
     sample = {"decision": "under", "player_name": "Synthetic Player"}
+    monkeypatch.setattr(recommend, "load_lines", lambda *a: pd.DataFrame([sample]))
     monkeypatch.setattr(recommend, "build", lambda *a: [sample])
     assert (
         recommend.main(["--date", "2026-12-16", "--root", str(tmp_path), "--no-pull", "--no-push"])
@@ -66,3 +67,11 @@ def test_recommendation_rows_stay_out_of_logs(tmp_path, capsys, monkeypatch):
     assert "1 matched lines" in output and sample["player_name"] not in output
     path = tmp_path / config.RECOMMENDATIONS_DIR / "2026-12-16.json"
     assert sample["player_name"] in json.dumps(json.loads(path.read_text()))
+
+
+def test_no_capture_preserves_recommendations(tmp_path):
+    path = tmp_path / config.RECOMMENDATIONS_DIR / "2026-12-16.json"
+    path.parent.mkdir()
+    path.write_text("unchanged")
+    assert recommend.main(["--date", "2026-12-16", "--root", str(tmp_path), "--no-pull"]) == 0
+    assert path.read_text() == "unchanged"

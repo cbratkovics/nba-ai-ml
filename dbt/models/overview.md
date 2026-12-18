@@ -29,9 +29,9 @@ lookback); the unique tests on `(player_id, game_id)` and `(player_id, game_id, 
 are what the writers only imply. A plausibility test warns on a box score above 70 points, 30
 rebounds or 25 assists unless the `known_stat_exceptions` seed lists it with a verification.
 
-**Intermediate** (`int_*`) — internal recomputations with a parity proof against their
-reference implementation (ADR-0032). `int_player_game_features` renders the model's 23
-`asof_v1` features in SQL over `slv_game_logs`; `assert_int_features_match_feature_module`
+**Intermediate** (`int_*`) — `int_ledger_quarantine` isolates the December 8, 2026 late pairs
+for aggregate coverage alone. For the parity proof (ADR-0032), `int_player_game_features`
+renders the model's 23 `asof_v1` features in SQL over `slv_game_logs`; `assert_int_features_match_feature_module`
 compares it row for row with the Python feature module's own output over the same files
 (`brz_features_asof_v1`, written by the loader) and fails on any difference above 1e-12 (the
 largest observed is 2.1e-14, on the minutes means; `reports/feature_parity_asof_v1.json`).
@@ -80,7 +80,7 @@ sign on `all` (ADR-0015); `mart_policy_metrics` reports both.
   rates, both baselines and every point of the coverage curve from `fct_decision_policy`
   and fail on any disagreement with `reports/policy_<season>.json` (counts exact, rates
   within 1e-6); the same tests run in pytest on fixture rows with a fixture artifact.
-- Contracts on every gold model; slim CI on pull requests; docs published to GitHub Pages.
+- Every gold model has a contract. Pull requests run a full local build. Main publishes docs to GitHub Pages.
 
 - Repository: https://github.com/cbratkovics/nba-ai-ml
 - Site: https://nba-ai-ml.vercel.app
