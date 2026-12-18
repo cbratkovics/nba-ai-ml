@@ -243,7 +243,26 @@ def run(
         if outcome.status is not slate.SlateStatus.NO_SCHEDULE
         else None,
     }
-    if outcome.status is slate.SlateStatus.OK:
+    # Sequential reruns must never replace a forecast or its decisions after a capture.
+    # Still validate the requested schedule and process ingestion and prior-day scoring.
+    existing_slate = predictions_dir / f"{d}.parquet"
+    if push and outcome.status is slate.SlateStatus.OK and existing_slate.exists():
+        published = pd.read_parquet(existing_slate)
+        decisions_path = root / config.DECISIONS_DIR / f"{d}.json"
+        if published.empty or set(published["date"].astype(str)) != {str(d)}:
+            raise ValueError(f"SLATE {d}: invalid existing forecast")
+        if not decisions_path.exists() or json.loads(decisions_path.read_text()).get("date") != str(
+            d
+        ):
+            raise ValueError(f"SLATE {d}: missing or inconsistent published decisions")
+        summary.slate.update(
+            status="preserved",
+            n_players=len(published),
+            n_games=int(published["game_id"].nunique()),
+        )
+        summary.decisions = {"status": "preserved"}
+        summary.log(f"SLATE {d}: preserved published predictions and decisions")
+    elif outcome.status is slate.SlateStatus.OK:
         parquet, latest = slate.write_outputs(outcome, predictions_dir)
         written += [parquet, latest]
         # 3b. Decisions for today's slate under the committed policy (ADR-0001).

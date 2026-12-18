@@ -33,6 +33,23 @@ lines as (
     group by season
 ),
 
+-- Quarantined pairs still count as matched, late and ineligible. They have no outcome.
+coverage_rows as (
+    select season, game_date, has_prediction, eligible, prediction_before_line, line_before_tipoff, is_bet, outcome
+    from {{ ref('fct_paper_bet') }}
+    union all
+    select
+        season,
+        game_date,
+        true as has_prediction,
+        false as eligible,
+        false as prediction_before_line,
+        line_before_tipoff,
+        false as is_bet,
+        null as outcome
+    from {{ ref('int_ledger_quarantine') }}
+),
+
 bets as (
     select
         season,
@@ -45,7 +62,7 @@ bets as (
         count(*) filter (where is_bet and outcome in ('won', 'lost')) as bets_settled,
         count(*) filter (where is_bet and outcome = 'void') as bets_void,
         count(distinct game_date) filter (where is_bet) as nights_with_bets
-    from {{ ref('fct_paper_bet') }}
+    from coverage_rows
     group by season
 )
 

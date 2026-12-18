@@ -335,3 +335,19 @@ def test_unresolved_team_only_blocks_its_own_game_date(
     with pytest.raises(KeyError, match="could not resolve teams"):
         run()
     assert len(pushes) == 1
+
+    # The schedule is valid again. A repeated run can refresh other products but
+    # must leave both the dated and latest forecast/decision products unchanged.
+    pd.DataFrame([game]).to_csv(path, index=False)
+    protected = {
+        p: p.read_bytes()
+        for folder in ("predictions", "decisions")
+        for p in (root / folder).iterdir()
+        if p.is_file()
+    }
+    rerun = run()
+    assert rerun.slate["status"] == rerun.decisions["status"] == "preserved"
+    assert len(pushes) == 2
+    for p, contents in protected.items():
+        assert p.relative_to(root).as_posix() not in pushes[-1]
+        assert p.read_bytes() == contents

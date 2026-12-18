@@ -3,8 +3,8 @@
 For every captured line with a matched player: the line and prices, the frozen model's
 prediction, the edge, the rule's decision and why a row does or does not qualify, with the
 plain flag that the model has no availability information. Written to
-recommendations/<date>.json in the private lines repo and printed as a table; never to the
-public repo or the site. The header carries the coverage counts the brief asks for on every
+recommendations/<date>.json in the private lines repo. Logs contain only aggregate counts. The
+header carries the coverage counts the brief asks for on every
 ledger page: captured nights against game nights so far, and pending bets when the exported
 coverage mart is available locally.
 
@@ -188,12 +188,6 @@ def main(argv: list[str] | None = None) -> int:
     path = write(args.root, d, rows, push=not args.no_push)
     bets = [r for r in rows if r["decision"] != "pass"]
     print(f"RECOMMEND {d}: {len(rows)} matched lines, {len(bets)} paper bets; {AVAILABILITY_NOTE}")
-    for r in bets:
-        print(
-            f"  {r['decision']:>5} {r['player_name']:<24} {r['market']:<16} line {r['line']:>5} "
-            f"@ {r['price']:>5}  pred {r['prediction']:>6}  edge {r['edge']:>+5}  "
-            f"[{r['book']}, {r['source']}]"
-        )
     print(f"RECOMMEND {d}: wrote {path}")
     return 0
 

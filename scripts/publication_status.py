@@ -74,6 +74,13 @@ def report(env, summary, freshness):
                     issues.append(f"Incomplete {product} publication")
             if env["BUILD"] != "success":
                 issues.append("Game-night warehouse build unconfirmed")
+        elif state == "preserved":
+            warnings.append("Rerun retained the original forecast and decisions")
+            if (
+                not slate.get("n_players")
+                or summary.get("decisions", {}).get("status") != "preserved"
+            ):
+                issues.append("Original slate or decisions unconfirmed")
         elif summary and state != "no_games":
             issues.append("No usable schedule or slate outcome")
         if summary and (result["brief"] != "ok" or "brief/latest.json" not in files):

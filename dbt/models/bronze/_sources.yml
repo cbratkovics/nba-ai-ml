@@ -30,6 +30,11 @@ sources:
         meta:
           formatter: template
           external_location: "read_parquet('{{ var('warehouse_root') }}/predictions/*.parquet', filename = true, union_by_name = true)"
+      - name: ledger_archive
+        description: Immutable pre-capture forecast for the December 16 incident from the revision recorded by the capture run.
+        meta:
+          formatter: template
+          external_location: "read_parquet('{{ var('warehouse_root') }}/ledger_archive/*.parquet', filename = true)"
       - name: residuals
         description: residuals/<date>.parquet, the nightly residuals per date (empty until the first in-season run).
         meta:

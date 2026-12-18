@@ -392,7 +392,7 @@ models:
       - { name: source_file, data_type: varchar, description: report file }
 
   - name: fct_paper_bet
-    description: One row per (game_date, source, book, market, player_id) matched line with the frozen model's prediction, the pre-registered rule applied (ADR-0030; the dbt vars mirror nba/ledger/rule.py and a test pins the hash) and the outcome computed from the box score when it exists, so settlement is idempotent and backfills itself. Carries raw lines and prices; never exported (ADR-0031).
+    description: One row per (game_date, source, book, market, player_id) matched line outside the documented quarantine with the frozen model's prediction, the pre-registered rule applied (ADR-0030; the dbt vars mirror nba/ledger/rule.py and a test pins the hash) and the outcome computed from the box score when it exists, so settlement is idempotent and backfills itself. Carries raw lines and prices; never exported (ADR-0031).
     config:
       contract: { enforced: true }
       meta: { export: false }
@@ -555,7 +555,7 @@ models:
       - { name: lines_unmatched_player, data_type: integer, description: line rows whose player name did not match }
       - { name: lines_with_prediction, data_type: integer, description: matched lines with a nightly prediction }
       - { name: lines_ineligible, data_type: integer, description: lines with a prediction that failed an eligibility condition }
-      - { name: lines_prediction_after_line, data_type: integer, description: lines whose prediction was stamped after the capture (pipeline order broken; the build fails on these) }
+      - { name: lines_prediction_after_line, data_type: integer, description: lines with late predictions including quarantined matches (unresolved violations block publication) }
       - { name: lines_after_tipoff, data_type: integer, description: lines captured or read after tip-off (excluded) }
       - { name: bets_total, data_type: integer, description: paper bets }
       - { name: bets_settled, data_type: integer, description: bets won or lost }

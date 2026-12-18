@@ -8,6 +8,10 @@ unit_tests:
     description: "Settlement (ADR-0030): box score absent -> pending; present without the player -> void; present with a 0.7-minute row -> won/lost on the line; a whole line hit exactly -> push. Eligibility and the timestamp order hold on every row."
     model: fct_paper_bet
     given:
+      - input: ref('int_ledger_quarantine')
+        rows: []
+      - input: ref('brz_ledger_archive')
+        rows: []
       - input: ref('slv_lines')
         format: dict
         rows:
