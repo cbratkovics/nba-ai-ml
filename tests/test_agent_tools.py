@@ -475,3 +475,68 @@ def test_decisions_fall_back_to_residual_files_with_the_policy_artifact(agent_ro
         assert dec[t]["hit_rate"] is None or 0 <= dec[t]["hit_rate"] <= 1
     nothing = tools.ToolContext(root=ctx.root, data_dir=ctx.data_dir, run_date=date(2019, 1, 1))
     assert tools.get_rolling_metrics(nothing)["decisions"]["available"] is False
+
+
+def test_rolling_marts_use_nightly_over_replay_without_mixing_targets(agent_root) -> None:
+    ctx, _ = agent_root
+    rows = [
+        dict(
+            game_date=ctx.run_date,
+            season=ctx.season,
+            run_kind=kind,
+            population="all",
+            target=t,
+            n=n,
+            model_mae=mae,
+            baseline_last10_mae=mae + 1,
+        )
+        for kind, n, mae in (("nightly", 4, 1.0), ("replay", 12, 9.0))
+        for t in config.TARGETS
+    ]
+    daily = pd.DataFrame(rows)
+    _gold(ctx, "mart_daily_metrics", daily)
+    decisions = daily.assign(
+        population="min10", decision="over", has_actual=True, threshold=1.0, outcome="miss"
+    )
+    decisions.loc[decisions.run_kind == "nightly", "outcome"] = "hit"
+    _gold(ctx, "fct_decision_policy", decisions)
+    result = tools.get_rolling_metrics(ctx, days=1)
+    assert result["n"] == 4 and result["model"] == dict.fromkeys(config.TARGETS, 1.0)
+    assert result["decisions"]["pts"]["hit_rate"] == 1
+    assert result["decisions"]["pts"]["n_called"] == 1
+
+    # Neither use the replay's missing target nor report mismatched denominators.
+    _gold(ctx, "mart_daily_metrics", daily.iloc[1:])
+    assert tools.get_rolling_metrics(ctx, days=1)["source"] == "residual files"
+
+
+def test_newly_rescored_dates_take_precedence_before_the_next_gold_export(agent_root) -> None:
+    from dataclasses import replace
+
+    ctx, _ = agent_root
+    expected = tools.get_rolling_metrics(ctx, days=5)
+    assert expected["source"] == "residual files"
+    assert expected["decisions"]["available"]
+    rows = pd.DataFrame(
+        {
+            "target": config.TARGETS,
+            "game_date": ctx.run_date,
+            "season": ctx.season,
+            "run_kind": "nightly",
+            "population": "all",
+            "n": 1000,
+            "model_mae": 99,
+            "baseline_last10_mae": 98,
+        }
+    )
+    _gold(ctx, "mart_daily_metrics", rows)
+    _gold(
+        ctx,
+        "fct_decision_policy",
+        rows.assign(
+            population="min10", has_actual=True, threshold=1.0, decision="over", outcome="miss"
+        ),
+    )
+    updated = replace(ctx, updated_residual_dates=(ctx.run_date - timedelta(days=1),))
+    assert tools.get_rolling_metrics(updated, days=5) == expected
+    assert tools.get_rolling_metrics(updated, days=1)["n"] == 1000

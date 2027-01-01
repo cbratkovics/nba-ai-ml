@@ -1,3 +1,4 @@
+import { sameForecasts } from '@/lib/consistency'
 import { getLatestBrief, getLatestDecisions, getLatestSlate, LINKS, type GoldExportManifestRow } from '@/lib/data'
 import { ageLabel, aligned, gameLabel } from '@/lib/freshness'
 
@@ -63,7 +64,7 @@ export default async function PublicationStatus({ manifest }: { manifest: GoldEx
           <p className="text-text-secondary">{ageLabel(exportTime, 8 * 24, now)}</p>
         </div>
       </div>
-      {slate?.data && calls?.data && !aligned(slate.data, calls.data) &&
+      {slate?.data && calls?.data && (!aligned(slate.data, calls.data) || !sameForecasts(slate.data, calls.data)) &&
         <p className="mt-3 text-warning">Prediction and decision files disagree. Avoid combining these releases.</p>}
       <p className="mt-3 text-xs text-text-secondary">
         Checked {new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC. Files can be cached for an hour.

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from huggingface_hub import hf_hub_download
 
@@ -79,6 +80,11 @@ def predict(models: Models, features: pd.DataFrame) -> pd.DataFrame:
     """One `pred_<target>` column per target, aligned to `features`' index."""
     X = features[asof.FEATURE_COLUMNS]
     out = pd.DataFrame(index=features.index)
-    for target, booster in models.boosters.items():
-        out[f"pred_{target}"] = booster.predict(X)
+    if set(models.boosters) != set(config.TARGETS):
+        raise ValueError(f"expected one booster per target: {config.TARGETS}")
+    for target in config.TARGETS:
+        values = np.asarray(models.boosters[target].predict(X), dtype=float)
+        if values.shape != (len(X),) or not np.isfinite(values).all():
+            raise ValueError(f"expected one finite {target} prediction per player-game")
+        out[f"pred_{target}"] = values
     return out

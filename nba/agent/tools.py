@@ -62,6 +62,9 @@ class ToolContext:
     run_date: date
     dump_dir: Path | None = None  # extracted Kaggle dump, when the nightly downloaded one
     season: str = config.HOLDOUT_SEASON  # replay season used as fallback for residuals
+    # The nightly brief runs before dbt refreshes gold. Changed scores have
+    # precedence over the previous export for any overlapping reporting period.
+    updated_residual_dates: tuple[date, ...] = ()
 
 
 # ---------- helpers ----------
@@ -385,20 +388,27 @@ def get_residuals(ctx: ToolContext, date: str, top_n: int = 5) -> dict[str, Any]
     return _json(out)
 
 
+def _prefer_nightly(rows: pd.DataFrame) -> pd.DataFrame:
+    """Use the same date-level source precedence as _residual_path."""
+    if "run_kind" not in rows:
+        return rows
+    nightly = rows["run_kind"] == "nightly"
+    return rows[nightly | ~rows["game_date"].isin(rows.loc[nightly, "game_date"])]
+
+
 def _decisions_to_date(ctx: ToolContext, through: date) -> dict[str, Any]:
     """The decision policy's called rows and hit rate to date (training-population policy,
     the one the model beats both baselines on): fct_decision_policy when exported, else
     the residual files with the committed policy artifact (the same rule, ADR-0015)."""
     season = _season_of(through)
-    mart = _mart(ctx, "fct_decision_policy")
+    season_start = date(int(season[:4]), 10, 1)
+    changed = any(season_start <= d <= through for d in ctx.updated_residual_dates)
+    mart = None if changed else _mart(ctx, "fct_decision_policy")
     if mart is not None and len(mart):
         m = mart[(mart["population"] == "min10") & mart["has_actual"]].copy()
         m["game_date"] = pd.to_datetime(m["game_date"]).dt.date
         m = m[m["game_date"] <= through]
-        if season in set(m["season"]):
-            m = m[m["season"] == season]
-        elif ctx.season in set(m["season"]):
-            m, season = m[m["season"] == ctx.season], ctx.season
+        m = _prefer_nightly(m[m["season"] == season])
         if len(m) and m["decision"].notna().any():
             per: dict[str, Any] = {}
             for t in config.TARGETS:
@@ -429,7 +439,6 @@ def _decisions_to_date(ctx: ToolContext, through: date) -> dict[str, Any]:
     if not artifact_path.exists():
         return {"available": False, "reason": "no decisions mart and no policy artifact"}
     artifact = json.loads(artifact_path.read_text())
-    season_start = date(int(season[:4]), 10, 1)
     frames = _residual_frames(ctx, season_start, through)
     if not frames:
         return {"available": False, "reason": "no residual files in the season through the date"}
@@ -466,6 +475,8 @@ def _decisions_to_date(ctx: ToolContext, through: date) -> dict[str, Any]:
 def _rolling_from_mart(
     ctx: ToolContext, start: date, end: date, days: int
 ) -> dict[str, Any] | None:
+    if any(start <= d <= end for d in ctx.updated_residual_dates):
+        return None
     mart = _mart(ctx, "mart_daily_metrics")
     if mart is None or not len(mart):
         return None
@@ -474,10 +485,21 @@ def _rolling_from_mart(
     m = m[(m["game_date"] >= start) & (m["game_date"] <= end)]
     if not len(m):
         return None
-    # A date scored both nightly and in the replay keeps the nightly row.
-    m = m.sort_values("run_kind", ascending=False).drop_duplicates(["game_date", "target"])
-    n_by_target = m.groupby("target")["n"].sum()
-    n = int(n_by_target.min())
+    m = _prefer_nightly(m)
+    # A partial export or two model revisions for one day cannot define one
+    # comparable population. Fall back to the original residuals in that case.
+    if m.duplicated(["game_date", "target"]).any():
+        return None
+    counts = m.pivot(index="game_date", columns="target", values="n")
+    if (
+        set(counts) != set(config.TARGETS)
+        or counts.isna().any().any()
+        or (counts <= 0).any().any()
+        or (counts.nunique(axis=1) != 1).any()
+        or m[["model_mae", "baseline_last10_mae"]].isna().any().any()
+    ):
+        return None
+    n = int(counts.iloc[:, 0].sum())
     model = {
         t: float((g["model_mae"] * g["n"]).sum() / g["n"].sum()) for t, g in m.groupby("target")
     }

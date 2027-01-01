@@ -117,6 +117,8 @@ export interface RollingLine {
   n_predicted: number
   n_with_actuals: number
   n_missing_actuals: number
+  n_missing_game_not_ingested: number
+  n_missing_player_did_not_play: number
   mae: Record<Target, number | null>
   mae_restricted: Record<Target, number | null>
   n_restricted: number
@@ -273,7 +275,7 @@ export const POLICY_SUMMARY = policySummary as PolicySummary
 
 export interface DecisionTarget {
   prediction: number
-  baseline_last10: number
+  baseline_last10: number | null
   edge: number | null
   populations: Record<Population, { call: Call; band_50: [number, number]; band_80: [number, number] }>
 }
@@ -678,6 +680,9 @@ export function dailyRowsToDays(rows: GoldDailyMetric[], population: Population)
       model: { pts: NaN, reb: NaN, ast: NaN },
       baseline_last10: { pts: NaN, reb: NaN, ast: NaN },
     }
+    // Never merge duplicate target rows or mix denominators in one point.
+    if (day.n !== r.n || !TARGETS.includes(r.target) || !Number.isNaN(day.model[r.target]) ||
+        !Number.isFinite(r.model_mae) || !Number.isFinite(r.baseline_last10_mae)) return []
     day.model[r.target] = r.model_mae
     day.baseline_last10[r.target] = r.baseline_last10_mae
     byDate.set(r.game_date, day)

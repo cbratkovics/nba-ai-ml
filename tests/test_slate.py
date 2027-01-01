@@ -227,3 +227,13 @@ def test_traded_player_is_slated_once_on_current_team(
     assert p[["player_id", "game_id"]].duplicated().sum() == 0
     mine = p[p["player_id"] == pid]
     assert len(mine) == 1 and mine.iloc[0]["team"] == "BOS"
+
+
+def test_missing_rosters_do_not_publish_an_empty_slate(
+    game_logs: pd.DataFrame, kaggle_dir: Path, tmp_path: Path
+) -> None:
+    sched_dir = _schedule_dir(
+        kaggle_dir, tmp_path, [_game(22500900, "2026-01-15 19:30:00", TEAMS[0][0], TEAMS[1][0])]
+    )
+    with pytest.raises(ValueError, match="no rostered players.*0022500900"):
+        slate.run_slate(date(2026, 1, 15), game_logs.iloc[:0], sched_dir, fake_models, "rev")

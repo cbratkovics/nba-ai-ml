@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from nba import config
 from nba.features import asof
@@ -69,3 +70,11 @@ def test_metrics_json_and_model_card(game_logs: pd.DataFrame, tmp_path: Path) ->
     assert "non-commercial" in card
     assert "baseline_last10" in card
     assert "lgbm_pts.txt" in card
+
+
+def test_split_rejects_training_during_holdout(game_logs: pd.DataFrame) -> None:
+    features = asof.build_features(game_logs)
+    held_out = features.season == config.HOLDOUT_SEASON
+    features.loc[~held_out, "game_date"] = features.loc[held_out, "game_date"].max()
+    with pytest.raises(ValueError, match="strictly precede"):
+        train.split(features)

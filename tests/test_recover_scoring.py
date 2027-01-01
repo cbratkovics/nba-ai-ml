@@ -9,6 +9,7 @@ import pytest
 from nba.predict import residuals, verify_scoring
 from nba.warehouse import recover_scoring as recovery
 from tests.test_residuals import _predictions_from_actuals
+from tests.test_warehouse import _write_export
 
 
 @pytest.fixture
@@ -61,7 +62,7 @@ def test_rejects_replaced_forecast_or_lost_actual(tmp_path, archive):
     recovery.rescore(tmp_path, request)
     logs = tmp_path / verify_scoring.inputs(day)[1]
     pd.read_parquet(logs)[:0].to_parquet(logs)
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="Previously ingested game disappeared"):
         recovery.rescore(tmp_path, request)
 
 
@@ -84,7 +85,7 @@ def test_publish_scoped_and_pinned_to_parent(tmp_path, archive, monkeypatch):
     with pytest.raises(ValueError, match="local rebuild"):
         recovery.check_and_publish(tmp_path, "original", [day], push=True)
     assert not calls
-    manifest.write_text('[{"target":"motherduck"}]')
+    _write_export(manifest.parent, target="motherduck")
     recovery.check_and_publish(tmp_path, "original", [day], push=True)
     (call,) = calls
     assert call["parent_commit"] == "original"
@@ -93,6 +94,8 @@ def test_publish_scoped_and_pinned_to_parent(tmp_path, archive, monkeypatch):
         "predictions/rolling_metrics.json",
         f"residuals/{day}.parquet",
         "gold/_export_manifest.json",
+        *(f"gold/{name}.parquet" for name in recovery.publish.PUBLIC_MARTS),
+        *(f"gold/{name}.json" for name in recovery.publish.JSON_MARTS),
     }
 
 

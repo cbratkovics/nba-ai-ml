@@ -289,3 +289,34 @@ def test_run_writes_a_report_and_counts_the_streak(tmp_path, game_logs) -> None:
     assert report["features"] == [] and report["blocks_slate"] is False
     assert report["thresholds"]["calibrated"] == CALIBRATION.exists()
     assert "DRIFT 2026-10-05: status=insufficient" in run.log_line(date(2026, 10, 5), report)
+
+
+@pytest.mark.skipif(not REFERENCE.exists() or not CALIBRATION.exists(), reason="needs artifacts")
+def test_mismatched_calibration_cannot_trigger_a_hold(game_logs, monkeypatch) -> None:
+    cal = calibrate.load_calibration()
+    cal["model_revision"] = "previous"
+    monkeypatch.setattr(
+        check,
+        "check",
+        lambda *args: {
+            "date": "2026-01-02",
+            "season": "2025-26",
+            "position": "regular",
+            "reference_mode": "day_073",
+            "window": {"n_rows": 999},
+            "psi": {"a": 1.0, "b": 1.0, "c": 1.0},
+        },
+    )
+    report = run.build_report(
+        game_logs,
+        date(2026, 1, 2),
+        "ok",
+        ref=reference.load_reference(),
+        cal=cal,
+        history=[],
+        generated_at="t",
+        git_sha="s",
+    )
+    assert report["status"] == "warn"
+    assert report["thresholds"]["calibrated"] is False
+    assert any("incompatible" in reason for reason in report["reasons"])

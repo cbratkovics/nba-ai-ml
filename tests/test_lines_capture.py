@@ -320,3 +320,19 @@ def test_missing_slate_blocks_priced_calls(
     cap = capture.run(D, root, trigger="schedule", api=api, now=SNAPSHOT, require_slate=True)
     assert cap.status == "refused" and api.calls == ["events"]
     assert cap.n_calls_ok == cap.charged == 0
+
+
+def test_stop_if_provider_balance_drops_mid_plan(root, game_logs):
+    events, odds, _, _ = _events_and_odds(game_logs)
+    events.append(dict(events[0], id="last", commence_time="2026-10-21T01:00:00Z"))
+
+    class LowBalance(FakeApi):
+        def event_odds(self, event_id):
+            response = super().event_odds(event_id)
+            return Answer(response.data, _usage(1, remaining=125), response.endpoint)
+
+    api = LowBalance(events, odds)
+    cap = capture.run(D, root, trigger="schedule", pull=False, api=api, now=SNAPSHOT)
+    assert api.calls == ["events", "odds:late"]
+    assert cap.n_in_scope == 2 and cap.n_calls_ok == 1
+    assert not cap.guard["allowed"] and cap.n_lines > 0

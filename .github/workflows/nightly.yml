@@ -2,7 +2,7 @@ name: Nightly ingest, residuals, slate
 
 # Every day at 10:00 UTC (and on demand with an optional date for replay):
 #   1. daily ingest from the Kaggle dump (new/changed rows pushed to the HF dataset repo)
-#   2. residuals for yesterday's predictions
+#   2. recent residuals and rolling metrics
 #   2b. analyst brief for yesterday (Groq; never fails the job)
 #   3. slate for today's games
 #   3c. drift check against the day-aligned reference; HOLD / streak WARN open a labelled issue, never block
@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       date:
-        description: "Run date (YYYY-MM-DD); default today UTC. Residuals use the day before."
+        description: "Run date (YYYY-MM-DD); default today UTC. Checks the previous 14 days."
         required: false
         default: ""
       rehearsal:
@@ -46,11 +46,17 @@ permissions:
   contents: read
   issues: write  # HOLD / WARN issues (nba/drift/notify.py, nba/warehouse/notify.py); labels are created idempotently
 
+concurrency:
+  group: warehouse
+  cancel-in-progress: false
+
 jobs:
   nightly:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      REQUESTED_DATE: ${{ inputs.date }}
+      REQUESTED_REHEARSAL_TARGET: ${{ inputs.rehearsal_target }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -81,8 +87,8 @@ jobs:
         if: ${{ !inputs.rehearsal }}
         run: |
           set -o pipefail
-          if [ -n "${{ inputs.date }}" ]; then
-            python -m nba.nightly --date "${{ inputs.date }}" --push 2>&1 | tee nightly.log
+          if [ -n "$REQUESTED_DATE" ]; then
+            python -m nba.nightly --date "$REQUESTED_DATE" --push 2>&1 | tee nightly.log
           else
             python -m nba.nightly --push 2>&1 | tee nightly.log
           fi
@@ -94,8 +100,8 @@ jobs:
           GROQ_API_KEY: ""
         run: |
           set -o pipefail
-          if [ -n "${{ inputs.date }}" ]; then
-            python -m nba.rehearsal --date "${{ inputs.date }}" 2>&1 | tee nightly.log
+          if [ -n "$REQUESTED_DATE" ]; then
+            python -m nba.rehearsal --date "$REQUESTED_DATE" 2>&1 | tee nightly.log
           else
             python -m nba.rehearsal 2>&1 | tee nightly.log
           fi
@@ -176,7 +182,7 @@ jobs:
           set -eo pipefail
           mkdir -p .duckdb
           python -m nba.warehouse.load --root data/warehouse
-          if [ "${{ inputs.rehearsal }}" = "true" ] && [ "${{ inputs.rehearsal_target }}" = "motherduck" ]; then
+          if [ "${{ inputs.rehearsal }}" = "true" ] && [ "$REQUESTED_REHEARSAL_TARGET" = "motherduck" ]; then
             python -m nba.rehearsal create-scratch --database "$NBA_MOTHERDUCK_DATABASE"
           fi
           if [ "${{ inputs.rehearsal }}" = "true" ]; then
@@ -193,6 +199,9 @@ jobs:
           dbt build --project-dir dbt --profiles-dir dbt --selector nightly 2>&1 | tee dbt.log
           # Keep the build results intact for warning checks after run-operation.
           dbt run-operation export_gold --project-dir dbt --profiles-dir dbt --target-path target/export
+          if [ "${{ inputs.rehearsal }}" != "true" ]; then
+            python -m nba.warehouse.reconcile_scoring --recent
+          fi
 
       - name: Open an issue for each test that warned (idempotent; ADR-0026)
         if: steps.gate.outputs.verdict == 'build' && !inputs.rehearsal

@@ -1,3 +1,4 @@
+import { matchesHoldout, matchesReplayDays } from '@/lib/consistency'
 import ReplayChart from '@/components/ReplayChart'
 import ReplaySlateTable from '@/components/ReplaySlateTable'
 import Link from 'next/link'
@@ -49,7 +50,7 @@ export default async function ReplayPage({ searchParams }: { searchParams: { dat
   // reconciled day by day to the all-rows report by a dbt test) when the gold export is
   // published, otherwise the replay's daily_mae.json. The page says which one it rendered.
   const goldDays = dailyRowsToDays(pinnedRows(goldDaily.data, REPLAY_SEASON), 'all')
-  const d = goldDays.length
+  const d = matchesReplayDays(goldDays, ALL_ROWS_BASELINE)
     ? {
         source: 'gold' as const,
         days: goldDays,
@@ -59,20 +60,22 @@ export default async function ReplayPage({ searchParams }: { searchParams: { dat
         population: POPULATION.allRows,
         note: goldSourceNote('mart_daily_metrics', manifest.data),
       }
-    : daily.data
+    : daily.data?.season === REPLAY_SEASON && daily.data.n_dates === ALL_ROWS_BASELINE.n_dates &&
+        daily.data.first_date === ALL_ROWS_BASELINE.first_date && daily.data.last_date === ALL_ROWS_BASELINE.last_date &&
+        matchesReplayDays(daily.data.days, ALL_ROWS_BASELINE)
       ? { source: 'file' as const, ...daily.data, note: `${daily.url} (the replay's daily MAE file)` }
       : null
 
   // Season numbers: the warehouse's mart_holdout_metrics (population all) when published,
   // otherwise the committed copy of the all-rows report.
   const goldSeason = pinnedRows(goldHoldout.data, REPLAY_SEASON).filter((g) => g.population === 'all')
-  const seasonFromGold = TARGETS.every((t) => goldSeason.some((g) => g.target === t))
+  const seasonFromGold = matchesHoldout(goldSeason, ALL_ROWS_BASELINE)
   const pick = (t: Target, key: 'model_mae' | 'baseline_last10_mae') =>
     goldSeason.find((g) => g.target === t)![key]
   const season = seasonFromGold
     ? {
         source: 'gold' as const,
-        n: Math.max(...goldSeason.map((g) => g.n)),
+        n: goldSeason[0].n,
         model: Object.fromEntries(TARGETS.map((t) => [t, pick(t, 'model_mae')])) as Record<Target, number | null>,
         baseline: Object.fromEntries(TARGETS.map((t) => [t, pick(t, 'baseline_last10_mae')])) as Record<
           Target,
@@ -133,11 +136,11 @@ export default async function ReplayPage({ searchParams }: { searchParams: { dat
               Season figures:{' '}
               {season.source === 'gold'
                 ? `${goldSourceNote('mart_holdout_metrics', manifest.data)}, population all.`
-                : `${ALL_ROWS_BASELINE.source_file}, the committed copy of the replay's daily MAE file (the gold export was not available at render time).`}{' '}
+                : `${ALL_ROWS_BASELINE.source_file}, the committed copy of the replay's daily MAE file (the gold export was unavailable or inconsistent with the report).`}{' '}
               Daily chart: {d.note}.{' '}
               {d.source === 'gold'
                 ? 'The warehouse test assert_daily_metrics_reconcile_to_all_rows_report holds these rows to the committed report day by day.'
-                : 'The gold export mart_daily_metrics.json was not available at render time.'}
+                : 'The daily warehouse export was unavailable or inconsistent with the report.'}
             </p>
             <div className="mt-6">
               <ReplayChart days={d.days} />
@@ -145,7 +148,7 @@ export default async function ReplayPage({ searchParams }: { searchParams: { dat
           </>
         ) : (
           <p className="mt-2 text-text-secondary">
-            The replay files are not published at {daily.url} (HTTP {daily.status}).
+            Daily metrics are unavailable or inconsistent with the committed replay report. Checked {daily.url} (HTTP {daily.status}).
           </p>
         )}
       </section>

@@ -65,9 +65,10 @@ def replay_season(
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Per-row residual frame for the season and per-date counts."""
     season_games = sched[sched["season"] == season]
-    all_dates = sorted(d.date() for d in season_games["game_date"].unique())
     if dates is not None:
-        all_dates = [d for d in all_dates if d in set(dates)]
+        # Scope both forecasts and the denominator of missed appearances to this run.
+        season_games = season_games[season_games["game_date"].isin(pd.to_datetime(dates))]
+    all_dates = sorted(d.date() for d in season_games["game_date"].unique())
     frames: list[pd.DataFrame] = []
     per_date: list[dict[str, Any]] = []
     for d in all_dates:
@@ -339,12 +340,12 @@ def summarize(
     dataset_revision: str,
     tolerance: float = TOLERANCE,
 ) -> dict[str, Any]:
-    with_actuals = combined[combined["has_actual"]]
-    restricted = with_actuals[with_actuals["in_metrics_population"]]
+    with_actuals = combined.loc[combined["has_actual"].astype(bool)]
+    restricted = with_actuals.loc[with_actuals["in_metrics_population"].astype(bool)]
     reference = {t: metrics["metrics"][t]["model"]["mae"] for t in config.TARGETS}
     mae_restricted = _mae(restricted)
     diffs = {
-        t: (None if mae_restricted[t] is None else round(mae_restricted[t] - reference[t], 4))
+        t: (None if mae_restricted[t] is None else mae_restricted[t] - reference[t])
         for t in config.TARGETS
     }
     passed = all(d is not None and abs(d) <= tolerance for d in diffs.values())
@@ -430,9 +431,14 @@ def main(argv: list[str] | None = None) -> int:
         args.season, combined, report, models, dataset_revision, args.products_dir
     )
     print(f"REPLAY products: {[str(p) for p in products]}")
-    if args.push_products:
+    if args.push_products and not report["passed"]:
+        print("REPLAY failed validation, skipping upload")
+    elif args.push_products:
         sha = hf.push_products(
-            args.products_dir.parent, files=products, message=f"Replay {args.season}"
+            args.products_dir.parent,
+            files=products,
+            message=f"Replay {args.season}",
+            parent_commit=revision,
         )
         print(f"REPLAY pushed products at {sha}")
     print(
@@ -442,6 +448,9 @@ def main(argv: list[str] | None = None) -> int:
     for t in config.TARGETS:
         got, ref = report["mae_restricted"][t], report["reference"]["model_mae"][t]
         diff, unres = report["diff_vs_metrics_json"][t], report["mae_unrestricted"][t]
+        if got is None:
+            print(f"REPLAY {t}: no eligible rows to compare")
+            continue
         print(
             f"REPLAY {t}: restricted MAE {got:.4f} vs metrics.json {ref:.4f} "
             f"(diff {diff:+.4f}); unrestricted {unres:.4f}"

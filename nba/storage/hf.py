@@ -27,6 +27,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import fnmatch
+import json
 import os
 import re
 import shutil
@@ -64,6 +66,9 @@ def push_dataset(
     message: str = "Update game logs",
     card_path: Path | None = None,
     files: list[Path] | None = None,
+    *,
+    changes: dict | None = None,
+    parent_commit: str | None = None,
 ) -> str:
     """Upload the per-season Parquet files (and the dataset card, if given) in one commit.
 
@@ -85,8 +90,23 @@ def push_dataset(
         operations.append(
             CommitOperationAdd(path_in_repo=DATASET_CARD_FILE, path_or_fileobj=str(card_path))
         )
+    if changes:
+        # A job can fail after ingest but before scoring. Keep exact correction
+        # evidence in the same commit as the revised logs, including on retries.
+        if not parent_commit:
+            raise ValueError("Ingest changes require a pinned parent revision")
+        operations.append(
+            CommitOperationAdd(
+                path_in_repo=f"ingest_changes/{changes['date']}-{parent_commit}.json",
+                path_or_fileobj=json.dumps(changes, allow_nan=False).encode(),
+            )
+        )
     info = api.create_commit(
-        repo_id=repo_id, repo_type="dataset", operations=operations, commit_message=message
+        repo_id=repo_id,
+        repo_type="dataset",
+        operations=operations,
+        commit_message=message,
+        **({"parent_commit": parent_commit} if parent_commit is not None else {}),
     )
     return info.oid
 
@@ -122,7 +142,11 @@ def push_model_card(
 
 
 def push_gold(
-    files: list[Path], repo_id: str = config.HF_DATASET_REPO, message: str = "Export gold marts"
+    files: list[Path],
+    repo_id: str = config.HF_DATASET_REPO,
+    message: str = "Export gold marts",
+    *,
+    parent_commit: str | None = None,
 ) -> str:
     """Upload exported gold marts under gold/ in the dataset repo, in one commit."""
     if not files:
@@ -133,7 +157,11 @@ def push_gold(
         for p in files
     ]
     info = api.create_commit(
-        repo_id=repo_id, repo_type="dataset", operations=operations, commit_message=message
+        repo_id=repo_id,
+        repo_type="dataset",
+        operations=operations,
+        commit_message=message,
+        **({"parent_commit": parent_commit} if parent_commit is not None else {}),
     )
     return info.oid
 
@@ -155,7 +183,8 @@ def pull_dataset(
     which dataset version they used.
     """
     api = _api(require_token=False)
-    sha = api.dataset_info(repo_id, revision=revision).sha
+    info = api.dataset_info(repo_id, revision=revision)
+    sha = info.sha
     data_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         snapshot_download(
@@ -169,6 +198,15 @@ def pull_dataset(
         pulled = sorted((Path(tmp) / config.HF_DATASET_PREFIX).glob("*.parquet"))
         if not pulled:
             raise FileNotFoundError(f"no {dataset_parquet_pattern()} files in {repo_id}@{sha}")
+        names = {p.name for p in pulled}
+        if info.siblings is None or names != {
+            Path(s.rfilename).name
+            for s in info.siblings
+            if fnmatch.fnmatchcase(s.rfilename, dataset_parquet_pattern())
+        }:
+            raise ValueError("Incomplete game-log snapshot")
+        if {p.name for p in local.list_parquet(data_dir)} - names:
+            raise ValueError("Local-only season files in game-log directory. Use a clean root.")
         for src in pulled:
             shutil.copyfile(src, data_dir / src.name)
     (data_dir / local.REVISION_FILE).write_text(sha + "\n")
@@ -180,10 +218,15 @@ PRODUCT_PREFIXES: tuple[str, ...] = (
     config.HF_RESIDUALS_PREFIX,
     config.HF_REPLAY_PREFIX,
     config.HF_DAILY_REPORTS_PREFIX,
+    "ingest_changes",
     config.HF_BRIEF_PREFIX,
     config.HF_DECISIONS_PREFIX,
     config.HF_DRIFT_PREFIX,
     config.HF_GOLD_PREFIX,  # exported marts, read by the agent tools (pushed by push_gold)
+)
+# Only the ingest and warehouse publishers can write these two families.
+WRITABLE_PRODUCTS = tuple(
+    p for p in PRODUCT_PREFIXES if p not in {config.HF_GOLD_PREFIX, "ingest_changes"}
 )
 PRODUCT_PATTERNS: tuple[str, ...] = tuple(f"{p}/**" for p in PRODUCT_PREFIXES)
 # The per-date replay slates (replay/<season>/slates/) are read by the site only, one
@@ -196,18 +239,20 @@ def push_products(
     repo_id: str = config.HF_DATASET_REPO,
     message: str = "Update predictions and residuals",
     files: list[Path] | None = None,
+    *,
+    parent_commit: str | None = None,
 ) -> str | None:
-    """Upload product files from the PRODUCT_PREFIXES folders under <root> in one commit.
+    """Upload product files from the WRITABLE_PRODUCTS folders under <root> in one commit.
 
     `files` restricts the upload to those paths (each must live in one of the product
-    folders; the nightly passes exactly the files it wrote); by default every file in every
+    folders; the nightly passes exactly the files it wrote); by default every file in each writable
     product folder is uploaded. Returns the commit sha, or None when there is nothing to
     upload.
     """
     if files is None:
         files = [
             p
-            for prefix in PRODUCT_PREFIXES
+            for prefix in WRITABLE_PRODUCTS
             if (root / prefix).is_dir()
             for p in sorted((root / prefix).rglob("*"))
             if p.is_file()
@@ -215,8 +260,8 @@ def push_products(
     operations = []
     for path in files:
         rel = path.resolve().relative_to(root.resolve())
-        if rel.parts[0] not in PRODUCT_PREFIXES:
-            raise ValueError(f"{path} is not inside a product folder {PRODUCT_PREFIXES}")
+        if rel.parts[0] not in WRITABLE_PRODUCTS:
+            raise ValueError(f"{path} is not inside a product folder {WRITABLE_PRODUCTS}")
         operations.append(
             CommitOperationAdd(path_in_repo=rel.as_posix(), path_or_fileobj=str(path))
         )
@@ -224,7 +269,11 @@ def push_products(
         return None
     api = _api(require_token=True)
     info = api.create_commit(
-        repo_id=repo_id, repo_type="dataset", operations=operations, commit_message=message
+        repo_id=repo_id,
+        repo_type="dataset",
+        operations=operations,
+        commit_message=message,
+        **({"parent_commit": parent_commit} if parent_commit is not None else {}),
     )
     return info.oid
 
@@ -233,23 +282,48 @@ def pull_products(
     root: Path = Path("."),
     repo_id: str = config.HF_DATASET_REPO,
     revision: str | None = None,
+    *,
+    patterns: list[str] | None = None,
 ) -> str:
     """Download the product folders from the dataset repo into <root>. Returns the sha.
 
     Skips the per-date replay slates (PRODUCT_IGNORE_PATTERNS), which only the site reads.
     """
     api = _api(require_token=False)
-    sha = api.dataset_info(repo_id, revision=revision).sha
+    info = api.dataset_info(repo_id, revision=revision)
+    sha = info.sha
     with tempfile.TemporaryDirectory() as tmp:
         snapshot_download(
             repo_id,
             repo_type="dataset",
             revision=sha,
-            allow_patterns=list(PRODUCT_PATTERNS),
+            allow_patterns=list(PRODUCT_PATTERNS) if patterns is None else patterns,
             ignore_patterns=list(PRODUCT_IGNORE_PATTERNS),
             local_dir=tmp,
             token=config.hf_token(),
         )
+        if patterns is not None:
+            if not info.siblings or sha != revision:
+                raise ValueError("Missing pinned nightly inventory")
+            expected = {
+                s.rfilename
+                for s in info.siblings
+                if any(fnmatch.fnmatchcase(s.rfilename, pat) for pat in patterns)
+            }
+            actual = {
+                p.relative_to(tmp).as_posix()
+                for prefix in PRODUCT_PREFIXES
+                for p in (Path(tmp) / prefix).rglob("*")
+                if p.is_file()
+            }
+            existing = {
+                p.relative_to(root).as_posix()
+                for pat in patterns
+                for p in root.glob(pat)
+                if p.is_file()
+            }
+            if expected != actual or existing - expected:
+                raise ValueError("Incomplete or mixed nightly snapshot. Use a clean root.")
         for prefix in PRODUCT_PREFIXES:
             src_dir = Path(tmp) / prefix
             if not src_dir.is_dir():

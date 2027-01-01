@@ -131,7 +131,7 @@ def resolve_game_ids(frame: pd.DataFrame, game_logs: pd.DataFrame) -> tuple[pd.D
     )
     sub = out.loc[prov, ["game_date", "team"]].copy()
     sub["game_date"] = pd.to_datetime(sub["game_date"]).dt.normalize()
-    merged = sub.merge(key, on=["game_date", "team"], how="left")
+    merged = sub.merge(key, on=["game_date", "team"], how="left", validate="many_to_one")
     resolved = merged["resolved_game_id"].to_numpy()
     found = pd.notna(resolved)
     idx = out.index[prov]

@@ -216,3 +216,15 @@ def test_decisions_apply_each_population_policy(tmp_path) -> None:
 def test_decide_cli_without_report_is_explicit(tmp_path, capsys) -> None:
     assert decide.main(["--date", "2026-01-15", "--report", str(tmp_path / "none.json")]) == 0
     assert capsys.readouterr().out.startswith("DECISIONS 2026-01-15: no policy report")
+
+
+def test_decision_without_a_baseline_has_json_null_and_no_call(tmp_path) -> None:
+    artifact = policy.build_artifact(
+        _frame(), "2025-26", generated_at="t", git_sha="s", input_description={}
+    )
+    slate = _slate()
+    slate.loc[0, "pts_mean_last10"] = float("nan")
+    path, _ = decide.write_outputs(slate, date(2026, 1, 15), tmp_path, artifact)
+    pts = json.loads(path.read_text())["rows"][0]["targets"]["pts"]
+    assert pts["baseline_last10"] is None and pts["edge"] is None
+    assert all(p["call"] == "no_call" for p in pts["populations"].values())

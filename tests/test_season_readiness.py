@@ -272,4 +272,5 @@ def test_opening_nights_end_to_end(
     for name in json_expected:
         assert isinstance(json.loads((out_dir / f"{name}.json").read_text()), list)
     assert publish.publish(out_dir, dry_run=True) is None
-    assert len(publish.export_files(out_dir)) == len(exported) + len(json_expected) + 1
+    files = publish.export_files(out_dir, revision="fixture")
+    assert len(files) == len(exported) + len(json_expected) + 1

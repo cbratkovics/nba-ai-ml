@@ -83,6 +83,14 @@ class CreditGuard:
     def spent_this_month(self) -> int:
         return sum((e.charged or 0) for e in self.entries if e.month == self.month)
 
+    def reserved_this_month(self) -> int:
+        """Unknown charges reserve their planned cost without reporting it as spent."""
+        return sum(
+            e.planned_cost
+            for e in self.entries
+            if e.month == self.month and e.outcome in {"ok", "error"} and e.charged is None
+        )
+
     def provider_remaining(self) -> int | None:
         for e in reversed(self.entries):
             if e.remaining is not None:
@@ -94,16 +102,19 @@ class CreditGuard:
         ceiling = budget_ceiling(use_reserve)
         spent = self.spent_this_month()
         remaining = self.provider_remaining()
-        if cost <= 0:
+        if cost < 0:
+            raise ValueError("Negative credit cost")
+        if cost == 0:
             return Verdict(True, cost, ceiling, spent, remaining, "free call")
-        if spent + cost > ceiling:
+        reserved = self.reserved_this_month()
+        if spent + reserved + cost > ceiling:
             return Verdict(
                 False,
                 cost,
                 ceiling,
                 spent,
                 remaining,
-                f"would spend {spent + cost} of a {ceiling} ceiling this month",
+                f"would use {spent + reserved + cost} of a {ceiling} ceiling this month",
             )
         # The provider's counter covers the margin too: never let it fall below the credits
         # the margin keeps out of reach (cap − usable), plus the reserve on a scheduled run.
@@ -151,6 +162,7 @@ class CreditGuard:
         return {
             "month": self.month,
             "spent_this_month": self.spent_this_month(),
+            "reserved_this_month": self.reserved_this_month(),
             "ceiling_scheduled": budget_ceiling(False),
             "ceiling_manual": budget_ceiling(True),
             "monthly_credits": config.ODDS_MONTHLY_CREDITS,

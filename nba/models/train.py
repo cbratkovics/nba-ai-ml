@@ -47,6 +47,8 @@ def split(features: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     played = features["minutes"] >= config.MIN_MINUTES
     train = features[played & features["season"].isin(config.TRAIN_SEASONS)]
     holdout = features[played & (features["season"] == config.HOLDOUT_SEASON)]
+    if not train.empty and not holdout.empty and train.game_date.max() >= holdout.game_date.min():
+        raise ValueError("training games must strictly precede the holdout period")
     return train, holdout
 
 

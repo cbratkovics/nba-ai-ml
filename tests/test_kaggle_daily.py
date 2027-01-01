@@ -202,7 +202,11 @@ def test_run_daily_pushes_only_affected_seasons_with_card(
     dump, _ = _modified_dump(kaggle_dir, tmp_path, stored)
     pushed: dict = {}
 
-    def fake_push(data_dir, card_path=None, files=None, message=""):
+    def fake_push(
+        data_dir, card_path=None, files=None, message="", parent_commit=None, changes=None
+    ):
+        assert changes["changed_examples"][0]["fields"]["pts"]
+        assert parent_commit == "oldsha"
         pushed.update(files=[p.name for p in files], card=card_path.read_text(), message=message)
         return "newsha"
 
