@@ -224,6 +224,10 @@ jobs:
         if: steps.gate.outputs.verdict == 'build' && !inputs.rehearsal
         run: python -m nba.warehouse.publish --export-dir data/warehouse/export
 
+      - name: Publish the player comparisons from reconciled gold
+        if: steps.gold.outcome == 'success'
+        run: python -m nba.decisions.publish_lab --push
+
       - name: Rehearsal only - list what the publish step would have pushed
         if: steps.gate.outputs.verdict == 'build' && inputs.rehearsal
         env:

@@ -93,6 +93,18 @@ export default async function HomePage() {
           dbt build on MotherDuck exports evaluation tables. The nightly workflow publishes
           predictions separately, so a warehouse refresh alone cannot confirm a new slate.
         </p>
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          {[
+            ['/compare', 'Fantasy start or sit', 'Compare two players under your scoring rules.'],
+            ['/legs', 'Evaluate parlay legs', 'Test a line and check same-game dependence.'],
+            ['/predictions#results', 'Predicted vs actual', 'Find a player and compare each miss with the last 10.'],
+          ].map(([href, title, hint]) => (
+            <Link href={href} key={href} className="rounded-xl border border-white/15 bg-white/5 p-4 hover:border-secondary">
+              <span className="font-semibold text-secondary">{title} →</span>
+              <p className="mt-2 text-sm text-text-secondary">{hint}</p>
+            </Link>
+          ))}
+        </div>
         <ul className="mt-6 flex flex-wrap gap-4 text-sm">
           {[
             ['Dataset (Hugging Face)', LINKS.dataset],
