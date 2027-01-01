@@ -44,7 +44,7 @@ sources:
         description: replay/<season>/residuals/<date>.parquet, one file per replayed date of the holdout season, in the nightly residual layout.
         meta:
           formatter: template
-          external_location: "read_parquet('{{ var('warehouse_root') }}/replay/*/residuals/*.parquet', filename = true, union_by_name = true)"
+          external_location: "read_parquet('{{ var('warehouse_root') }}/replay/{{ var('holdout_season') }}/residuals/*.parquet', filename = true, union_by_name = true)"
       - name: daily_reports
         description: daily_reports/<date>.json, the nightly ingest reconciliation report per run date.
         config:

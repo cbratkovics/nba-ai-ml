@@ -45,3 +45,14 @@ def test_metrics_report_matches_pinned_model() -> None:
     assert m["features"] == asof.FEATURE_COLUMNS
     assert m["model_files"] == {t: model.model_file(t) for t in config.TARGETS}
     assert m["split"]["holdout_season"] == config.HOLDOUT_SEASON
+
+
+@pytest.mark.parametrize("values", [[float("nan")], [float("inf")], [2.5, 3.0], 1.0])
+def test_prediction_requires_one_finite_value_per_row(values) -> None:
+    class Broken:
+        def predict(self, X):
+            return values
+
+    models = model.Models("broken", {t: Broken() for t in config.TARGETS})
+    with pytest.raises(ValueError, match="one finite pts prediction"):
+        model.predict(models, pd.DataFrame(0, columns=asof.FEATURE_COLUMNS, index=[10]))

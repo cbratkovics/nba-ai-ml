@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      REQUESTED_DATE: ${{ inputs.date }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
     steps:
@@ -84,7 +85,7 @@ jobs:
           set -o pipefail
           args=(--root .)
           if [ "${{ github.event_name }}" = "schedule" ]; then args+=(--trigger schedule); else args+=(--trigger dispatch); fi
-          if [ -n "${{ inputs.date }}" ]; then args+=(--date "${{ inputs.date }}"); fi
+          if [ -n "$REQUESTED_DATE" ]; then args+=(--date "$REQUESTED_DATE"); fi
           if [ "${{ inputs.use_reserve }}" = "true" ]; then args+=(--use-reserve); fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then args+=(--dry-run); fi
           python -m nba.lines.capture "${args[@]}" 2>&1 | tee capture.log
@@ -93,8 +94,8 @@ jobs:
         if: steps.secrets.outputs.ready == 'true' && inputs.dry_run != true
         run: |
           set -o pipefail
-          if [ -n "${{ inputs.date }}" ]; then
-            python -m nba.ledger.recommend --date "${{ inputs.date }}" --root . 2>&1 | tee -a capture.log
+          if [ -n "$REQUESTED_DATE" ]; then
+            python -m nba.ledger.recommend --date "$REQUESTED_DATE" --root . 2>&1 | tee -a capture.log
           else
             python -m nba.ledger.recommend --root . 2>&1 | tee -a capture.log
           fi

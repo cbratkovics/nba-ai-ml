@@ -192,9 +192,44 @@ still missing. A mismatch or read error fails the check. Use the product commit
 from the run to avoid comparing historical scores with later box-score revisions.
 This command does not regenerate predictions, publish data or dispatch a run.
 
+## Nightly scoring and publication checks
+
+Each live run rechecks the prior 14 calendar days against the archived pre-tip
+forecasts. When needed, ingestion extends its normal seven-day scan to the oldest
+slate in that interval. This also catches games with partial box scores. New
+matches and documented changes to points, rebounds and assists update the affected
+30-day windows. A missing player row stays unscored. An absent game and an absent
+player within an ingested game are counted separately.
+
+- Check `scoring_updates` in the nightly summary for dates, new matches and corrected
+  fields. A rolling-only change leaves the dated score file alone.
+- A revised statistic requires matching game, player, prior value and replacement
+  in the source evidence. Ingestion stores these records under `ingest_changes/`
+  in the same Hub commit as the game logs. This allows a retry if scoring fails.
+  A missing previously scored row, a changed forecast, or an unverified correction
+  stops the update. Inspect the source revision before retrying.
+- At the last automatic retry, a missing game produces an Actions warning. If its
+  box score arrives later, first reconcile the source game log, then follow the
+  reviewed recovery procedure below and rebuild the full warehouse.
+- Before publishing gold, the job checks the complete date inventory. It compares
+  scores, MAE and rolling totals to the source, then tests both scoring populations
+  against the fact and daily mart. Nightly runs recheck the recent window. Weekly
+  and recovery builds recheck all dates. To repeat after a local build and export,
+  run `python -m nba.warehouse.reconcile_scoring` from the repository root. Use
+  `--staged` only for a local, staged recovery with its updated rolling metrics.
+- A public export requires all 17 approved Parquet tables, 10 equivalent JSON
+  copies, one matching source revision and a complete manifest. An absent private
+  lines or captures family prevents a live upload. Raw lines, prices and individual
+  bets remain private. Use `--dry-run` on the publisher to check a local build.
+- A Hub conflict means another writer advanced the dataset. Restart with a clean
+  root and a new snapshot. Never force the old export over newer products.
+
+These checks verify data lineage, coverage and arithmetic. They cannot establish
+that a source is complete, or that a forecast will beat the last-10 baseline.
+
 ## Recover scores from archived forecasts
 
-The December 2026 request in `ops/scoring/2026-12.yml` pins the six reviewed forecast
+The December 2026 request in `ops/scoring/2026-12.yml` pins the seven reviewed forecast
 files by SHA-256. The minimum counts allow a late box score for December 23. An absent
 game stays unscored. Never use a historical nightly dispatch for this operation.
 
@@ -208,6 +243,11 @@ The December 8 [original forecast](https://huggingface.co/datasets/cbratkovics/n
 was published before tip-off but after the morning line capture. The 41 matched
 forecasts count toward player-stat evaluation. The 31 late line pairings remain
 ineligible for the [paper ledger](PUBLICATION.md#december-2026--capture-ordering-and-recovery).
+
+The December 20 review also pins the prior residual file. The December 22 and
+23 ingest reports document three rebound and two assist corrections. The repair
+requires all five exact changes or an already reconciled score file. It preserves
+the pregame model outputs and the set of matched players.
 
 A merge changing this request triggers **Warehouse full refresh** on main.
 For another check, select **Run workflow**, enable **recover_december**, select

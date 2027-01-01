@@ -1,3 +1,4 @@
+import { decisionRows } from '@/lib/decisionRows'
 import { ProductAge } from '@/components/PublicationStatus'
 import Link from 'next/link'
 import CoverageCurveChart from '@/components/CoverageCurveChart'
@@ -248,7 +249,7 @@ export default async function DecisionsPage() {
               where the model does not beat the season-mean sign, is in the file too.
             </p>
             <div className="mt-6">
-              <DecisionsTable rows={d.rows} population="min10" />
+              <DecisionsTable rows={decisionRows(d.rows, 'min10')} />
             </div>
             <p className="mt-3 text-xs text-text-secondary">
               Source: decisions/latest.json in the dataset repo, written by the nightly job from the slate and the committed

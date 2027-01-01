@@ -121,6 +121,7 @@ class Classification:
     changed: pd.DataFrame
     unchanged: int
     examples: list[dict[str, Any]] = field(default_factory=list)
+    scoring_changes: list[dict[str, Any]] = field(default_factory=list)
 
 
 def restatement_lag_days(game_dates: pd.Series, run_date: date) -> pd.Series:
@@ -171,7 +172,7 @@ def classify(
         same &= eq
     is_changed = ~is_new & ~same
     examples = []
-    for idx in list(merged.index[is_changed])[:MAX_CHANGED_EXAMPLES]:
+    for idx in merged.index[is_changed]:
         row = merged.loc[idx]
         game_date = pd.Timestamp(row["game_date"]).date()
         examples.append(
@@ -190,7 +191,11 @@ def classify(
     new = incoming.loc[merged.index[is_new]]
     changed = incoming.loc[merged.index[is_changed]]
     return Classification(
-        new=new, changed=changed, unchanged=int((~is_new & same).sum()), examples=examples
+        new=new,
+        changed=changed,
+        unchanged=int((~is_new & same).sum()),
+        examples=examples[:MAX_CHANGED_EXAMPLES],
+        scoring_changes=[e for e in examples if set(e["fields"]).intersection(config.TARGETS)],
     )
 
 
@@ -223,11 +228,14 @@ def run_daily(
     push: bool = False,
     stored_revision: str | None = None,
     schedule_file: str | None = None,
+    retry_from: date | None = None,
 ) -> dict[str, Any]:
     """Incremental ingest against the game logs already in data_dir. Returns the report."""
     stored = local.read_game_logs(data_dir)
     stored_max = stored["game_date"].max()
     cutoff = stored_max - pd.Timedelta(days=config.DAILY_LOOKBACK_DAYS)
+    if retry_from is not None:
+        cutoff = min(cutoff, pd.Timestamp(retry_from) - pd.Timedelta(days=1))
     box = kaggle_dump.load_box_scores(
         dump_dir, start=cutoff + pd.Timedelta(days=1), allow_empty=True
     )
@@ -271,6 +279,7 @@ def run_daily(
             "unchanged": int(result.unchanged),
         },
         "changed_examples": result.examples,
+        "scoring_changes": result.scoring_changes,
         "restatement_lag": restatement_summary(result.changed, today),
         "seasons_written": seasons_written,
         "schedule_file": schedule_file,
@@ -297,6 +306,10 @@ def run_daily(
         sha = hf.push_dataset(
             data_dir,
             card_path=card_path,
+            parent_commit=stored_revision,
+            changes={"date": str(today), "changed_examples": result.scoring_changes}
+            if result.scoring_changes and stored_revision
+            else None,
             files=files,
             message=f"Daily ingest {today.isoformat()}: {report['counts']['new']} new, "
             f"{report['counts']['changed']} changed",

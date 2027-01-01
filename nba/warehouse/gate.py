@@ -28,7 +28,7 @@ def decide(summary: dict[str, Any], force: bool = False) -> tuple[bool, str]:
     counts = summary.get("ingest", {}).get("counts", {}) or {}
     changed = int(counts.get("new", 0) or 0) + int(counts.get("changed", 0) or 0)
     residuals = summary.get("residuals", {}) or {}
-    scored = "n_with_actuals" in residuals
+    scored = "n_with_actuals" in residuals or bool(summary.get("scoring_updates"))
     slate_ok = (summary.get("slate", {}) or {}).get("status") == "ok"
     reasons = []
     if changed:

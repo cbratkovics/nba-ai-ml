@@ -84,3 +84,14 @@ def test_regular_season_window_and_fallback_drop_preseason() -> None:
     assert schedule.classify_event(
         dict(EVENTS[0], sport_key="basketball_nba_all_stars")
     ).startswith("sport_key:")
+
+
+def test_ambiguous_provisional_event_is_rejected():
+    import pytest
+
+    frame = pd.DataFrame({"game_id": ["evt:a"], "game_date": ["2026-12-20"], "team": ["BOS"]})
+    logs = pd.DataFrame(
+        {"game_id": ["1", "2"], "game_date": ["2026-12-20"] * 2, "team": ["BOS"] * 2}
+    )
+    with pytest.raises(pd.errors.MergeError):
+        schedule.resolve_game_ids(frame, logs)

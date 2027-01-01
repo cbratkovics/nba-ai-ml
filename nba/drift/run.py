@@ -58,7 +58,18 @@ def build_report(
     feats = check.population_rows(game_logs)
     result = check.check(feats, d, ref)
     streak = policy.no_schedule_streak(history, slate_status)
-    verdict = policy.decide(result, calibration=cal, slate_status=slate_status, streak=streak)
+    # A season-named calibration can outlive a model revision or a change
+    # to the scoring window. Only matching calibrations may issue a HOLD.
+    incompatible = cal is not None and (
+        any(cal.get(k) != ref[k] for k in ("feature_version", "model_revision", "window_days"))
+        or cal.get("window_days") != config.DRIFT_WINDOW_DAYS
+        or cal.get("min_rows") != config.DRIFT_MIN_ROWS
+    )
+    verdict = policy.decide(
+        result, calibration=None if incompatible else cal, slate_status=slate_status, streak=streak
+    )
+    if incompatible:
+        verdict["reasons"].append("Ignored drift calibration incompatible with current inputs")
     flagged = set(verdict["flagged"])
     features = [
         {"feature": f, "psi": round(v, 6), "flagged": f in flagged}

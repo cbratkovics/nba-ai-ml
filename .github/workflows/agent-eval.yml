@@ -52,6 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      REQUESTED_DATES: ${{ inputs.dates }}
+      REQUESTED_MAX_DATES: ${{ inputs.max_dates || '1' }}
+      REQUESTED_RUNS: ${{ inputs.runs || '5' }}
+      REQUESTED_PAUSE: ${{ inputs.pause || '30' }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
@@ -72,7 +76,7 @@ jobs:
           print(f"pending={','.join(pending)}")
           print(f"any={'true' if pending else 'false'}")
           PY
-          echo "requested=${{ inputs.dates }}" >> "$GITHUB_OUTPUT"
+          if [ -n "$REQUESTED_DATES" ]; then echo "requested=yes" >> "$GITHUB_OUTPUT"; fi
 
       - name: Nothing to do
         if: steps.pending.outputs.any != 'true' && steps.pending.outputs.requested == ''
@@ -105,13 +109,13 @@ jobs:
         if: steps.pending.outputs.any == 'true' || steps.pending.outputs.requested != ''
         run: |
           set -o pipefail
-          if [ -n "${{ inputs.dates }}" ]; then
-            select=(--dates "${{ inputs.dates }}")
+          if [ -n "$REQUESTED_DATES" ]; then
+            select=(--dates "$REQUESTED_DATES")
           else
-            select=(--only-incomplete --max-dates "${{ inputs.max_dates || '1' }}")
+            select=(--only-incomplete --max-dates "$REQUESTED_MAX_DATES")
           fi
           python -m nba.agent.pass_rates \
-            --runs "${{ inputs.runs || '5' }}" --pause "${{ inputs.pause || '30' }}" --no-fallback \
+            --runs "$REQUESTED_RUNS" --pause "$REQUESTED_PAUSE" --no-fallback \
             "${select[@]}" \
             --out reports/agent_pass_rates.json --readme README.md 2>&1 | tee pass_rates.log
 
@@ -140,4 +144,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add reports/agent_pass_rates.json README.md
           git commit -m "test(agent): pass rates measured by run ${{ github.run_id }}"
-          git push origin "HEAD:${{ github.ref_name }}"
+          git push origin "HEAD:$GITHUB_REF_NAME"

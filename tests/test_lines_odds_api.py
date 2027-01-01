@@ -70,3 +70,14 @@ def test_missing_key_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_usage_parses_missing_or_odd_headers() -> None:
     u = odds_api.Usage.from_headers({"x-requests-remaining": "12.0", "x-requests-last": "n/a"})
     assert u.remaining == 12 and u.used is None and u.last is None
+
+
+def test_transport_errors_do_not_leak_request_url(monkeypatch):
+    def fail(*a, **kw):
+        raise odds_api.requests.Timeout("url?apiKey=must-stay-private")
+
+    session = FakeSession([])
+    monkeypatch.setattr(session, "get", fail)
+    with pytest.raises(odds_api.OddsApiError, match="Timeout") as err:
+        odds_api.OddsApi(api_key="must-stay-private", session=session).events()
+    assert "must-stay-private" not in str(err.value)

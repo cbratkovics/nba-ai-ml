@@ -150,17 +150,29 @@ def unpredicted_actuals(predictions: pd.DataFrame, game_logs: pd.DataFrame) -> i
     return int((covered["_merge"] == "left_only").sum())
 
 
-def rolling_mae(residuals_dir: Path, end: date, window_days: int = ROLLING_WINDOW_DAYS) -> dict:
+def rolling_columns() -> list[str]:
+    return ["has_actual", "in_metrics_population", *(f"resid_{t}" for t in config.TARGETS)]
+
+
+def rolling_mae(
+    residuals_dir: Path,
+    end: date,
+    window_days: int = ROLLING_WINDOW_DAYS,
+    *,
+    cache: dict[date, pd.DataFrame] | None = None,
+) -> dict:
     """MAE per target over every residual file dated in (end - window, end]."""
-    start = end - timedelta(days=window_days)
+    if cache is None:
+        cache = {}
     frames = []
-    for path in sorted(residuals_dir.glob("*.parquet")):
-        try:
-            d = date.fromisoformat(path.stem)
-        except ValueError:
-            continue
-        if start < d <= end:
-            frames.append(pd.read_parquet(path))
+    for offset in reversed(range(window_days)):
+        d = end - timedelta(days=offset)
+        if d not in cache:
+            path = residuals_dir / f"{d}.parquet"
+            if not path.is_file():
+                continue
+            cache[d] = pd.read_parquet(path, columns=rolling_columns())
+        frames.append(cache[d])
     if not frames:
         return {"days": 0, "n": 0, "mae": dict.fromkeys(config.TARGETS)}
     allres = pd.concat(frames, ignore_index=True)
@@ -179,6 +191,8 @@ def compute(
     predictions: pd.DataFrame,
     game_logs: pd.DataFrame,
     residuals_dir: Path,
+    *,
+    cache: dict[date, pd.DataFrame] | None = None,
 ) -> ResidualResult:
     df = join_actuals(predictions, game_logs)
     _, n_unresolved = resolve(predictions, game_logs)
@@ -187,6 +201,8 @@ def compute(
     missing = df[~df["has_actual"]]
     residuals_dir.mkdir(parents=True, exist_ok=True)
     df.to_parquet(residuals_dir / f"{d.isoformat()}.parquet", index=False)
+    if cache is not None:
+        cache[d] = df[rolling_columns()]
     line = {
         "date": d.isoformat(),
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -202,7 +218,7 @@ def compute(
         "mae": mae(with_actuals),
         "n_restricted": int(len(restricted)),
         "mae_restricted": mae(restricted),
-        "rolling_30d": rolling_mae(residuals_dir, d),
+        "rolling_30d": rolling_mae(residuals_dir, d, cache=cache),
         "model_revision": str(predictions["model_revision"].iloc[0]) if len(predictions) else None,
     }
     message = (

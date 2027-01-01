@@ -162,3 +162,46 @@ def test_pending_key_clash_is_an_error(game_logs: pd.DataFrame) -> None:
 def test_feature_version_is_declared() -> None:
     assert asof.FEATURE_VERSION == "asof_v1"
     assert len(asof.FEATURE_COLUMNS) == 23
+
+
+def test_vectorized_means_match_the_original_formulas_exactly(game_logs: pd.DataFrame) -> None:
+    shuffled = game_logs.sample(frac=1, random_state=42)
+    ordered = shuffled.sort_values(["player_id", "game_date", "game_id"]).reset_index(drop=True)
+    actual = asof.build_features(shuffled)
+    for stat in asof.STAT_COLUMNS:
+        for window in (5, 10, 20):
+            expected = ordered.groupby("player_id")[stat].transform(
+                lambda s, w=window: s.shift().rolling(w, min_periods=1).mean()
+            )
+            pd.testing.assert_series_equal(
+                actual[f"{stat}_mean_last{window}"], expected, check_exact=True, check_names=False
+            )
+        for key, suffix in (("season", "season"), ("opponent", "vs_opp")):
+            if key == "opponent" and stat not in asof.VS_OPP_STATS:
+                continue
+            expected = ordered.groupby(["player_id", key])[stat].transform(
+                lambda s: s.shift().expanding().mean()
+            )
+            pd.testing.assert_series_equal(
+                actual[f"{stat}_mean_{suffix}"], expected, check_exact=True, check_names=False
+            )
+
+
+def test_pending_dates_for_one_player_use_only_played_games(game_logs: pd.DataFrame) -> None:
+    last = game_logs.sort_values("game_date").tail(1)[list(asof.PENDING_COLUMNS)]
+    future = pd.concat(
+        [
+            last.assign(game_id=f"future-{i}", game_date=last.game_date + pd.Timedelta(days=i))
+            for i in (5, 2)
+        ]
+    )
+    batch = asof.features_for_pending(game_logs, future)
+    single = asof.features_for_pending(game_logs, future.iloc[:1])
+    assert batch.days_rest.tolist() == [2.0, 5.0]
+    pd.testing.assert_frame_equal(batch.tail(1).reset_index(drop=True), single, check_exact=True)
+
+
+def test_ambiguous_same_day_history_is_rejected(game_logs: pd.DataFrame) -> None:
+    extra = game_logs.iloc[:1].assign(game_id="0000000000")
+    with pytest.raises(ValueError, match="same player and date"):
+        asof.build_features(pd.concat([game_logs, extra]))

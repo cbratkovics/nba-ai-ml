@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      REQUESTED_DATES: ${{ inputs.dates }}
+      REQUESTED_RUN_DATE: ${{ inputs.run_date }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
@@ -54,12 +56,12 @@ jobs:
       - name: Run the agent for each date
         run: |
           set -o pipefail
-          IFS=',' read -ra DATES <<< "${{ inputs.dates }}"
+          IFS=',' read -ra DATES <<< "$REQUESTED_DATES"
           for d in "${DATES[@]}"; do
             d="$(echo "$d" | xargs)"
             args=(--date "$d" --no-pull)
-            if [ -n "${{ inputs.run_date }}" ]; then
-              args+=(--run-date "${{ inputs.run_date }}")
+            if [ -n "$REQUESTED_RUN_DATE" ]; then
+              args+=(--run-date "$REQUESTED_RUN_DATE")
             else
               args+=(--run-date "$(date -u -d "$d + 1 day" +%F)")
             fi

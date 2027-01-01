@@ -54,6 +54,11 @@ def build(lines: pd.DataFrame, predictions: pd.DataFrame, d: date) -> list[dict[
     rows: list[dict[str, Any]] = []
     if lines.empty:
         return rows
+    for frame, field in ((lines, "game_date"), (predictions, "date")):
+        if field in frame and not frame.empty and not frame[field].astype(str).eq(str(d)).all():
+            raise ValueError(f"Wrong {field} for recommendations on {d}")
+    if not predictions.empty and predictions["player_id"].duplicated().any():
+        raise ValueError("duplicate player in prediction slate")
     preds = predictions.set_index("player_id") if not predictions.empty else None
     for r in lines.itertuples(index=False):
         if pd.isna(r.player_id):
@@ -96,7 +101,9 @@ def build(lines: pd.DataFrame, predictions: pd.DataFrame, d: date) -> list[dict[
             tip = tip.tz_localize("UTC")
         if generated is not None and not generated < snapshot:
             ok, reasons = False, [*reasons, "prediction stamped after the line"]
-        if tip is not None and not snapshot < tip:
+        if tip is None or pd.isna(tip):
+            ok, reasons = False, [*reasons, "missing tip-off"]
+        elif not snapshot < tip:
             ok, reasons = False, [*reasons, "line read after tip-off"]
         side = rule.decide(prediction, float(r.line), r.market) if ok else "pass"
         price = r.over_price if side == "over" else r.under_price if side == "under" else None
@@ -163,7 +170,7 @@ def write(root: Path, d: date, rows: list[dict[str, Any]], *, push: bool) -> Pat
         "rows": rows,
     }
     path = out_dir / f"{d.isoformat()}.json"
-    path.write_text(json.dumps(payload, indent=2) + "\n")
+    path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n")
     if push:
         store.push(root, [path], f"Recommendations {d}")
     return path

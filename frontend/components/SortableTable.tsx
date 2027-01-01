@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, compareCells } from '@/lib/utils'
 
 export interface Column<Row> {
   key: keyof Row & string
@@ -21,14 +21,6 @@ interface Props<Row> {
   rowClassName?: (row: Row) => string | undefined
 }
 
-function compare(a: unknown, b: unknown): number {
-  if (a === null || a === undefined) return b === null || b === undefined ? 0 : 1
-  if (b === null || b === undefined) return -1
-  if (typeof a === 'number' && typeof b === 'number') return a - b
-  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b)
-  return String(a).localeCompare(String(b))
-}
-
 export default function SortableTable<Row extends object>({
   columns,
   rows,
@@ -41,10 +33,7 @@ export default function SortableTable<Row extends object>({
 
   const sorted = useMemo(() => {
     const copy = [...rows]
-    copy.sort((x, y) => {
-      const c = compare(x[sort.key], y[sort.key])
-      return sort.direction === 'asc' ? c : -c
-    })
+    copy.sort((x, y) => compareCells(x[sort.key], y[sort.key], sort.direction))
     return copy
   }, [rows, sort])
 
@@ -66,7 +55,11 @@ export default function SortableTable<Row extends object>({
               const active = sort.key === col.key
               const Icon = active ? (sort.direction === 'asc' ? ChevronUp : ChevronDown) : ChevronsUpDown
               return (
-                <th key={col.key} className={cn('py-2 pr-4', col.numeric && 'text-right')}>
+                <th
+                  key={col.key}
+                  className={cn('py-2 pr-4', col.numeric && 'text-right')}
+                  aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                >
                   <button
                     type="button"
                     onClick={() => toggle(col.key)}
@@ -74,7 +67,6 @@ export default function SortableTable<Row extends object>({
                       'inline-flex items-center gap-1 hover:text-text-primary',
                       active && 'text-text-primary',
                     )}
-                    aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                   >
                     {col.label}
                     <Icon className="h-3 w-3" aria-hidden="true" />

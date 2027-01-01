@@ -150,3 +150,19 @@ def test_stall_streak_and_its_issue() -> None:
     assert [i["label"] for i in found] == [notify.STALL_LABEL]
     assert "2 consecutive" in found[0]["body"] and "stay pending" in found[0]["body"]
     assert notify.issues({"date": "x", "source": {"stalled": False, "stall_streak": 1}}) == []
+
+
+def test_missing_tip_passes_as_in_warehouse():
+    rows = recommend.build(
+        _lines(7, "A Player", tip=None), _preds(7).assign(tip_off_utc=pd.NaT), date(2026, 10, 20)
+    )
+    assert rows[0]["decision"] == "pass" and "missing tip-off" in rows[0]["reasons"]
+
+
+def test_rejects_wrong_day_or_ambiguous_prediction():
+    import pytest
+
+    with pytest.raises(ValueError, match="Wrong game_date"):
+        recommend.build(_lines(7, "A Player"), _preds(7), date(2026, 10, 21))
+    with pytest.raises(ValueError, match="duplicate"):
+        recommend.build(_lines(7, "A Player"), pd.concat([_preds(7)] * 2), date(2026, 10, 20))

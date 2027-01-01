@@ -94,3 +94,15 @@ def test_a_month_boundary_resets_the_log_reading_but_not_the_provider_reading(
 def test_planned_cost_is_what_the_guard_is_asked(cost: int, tmp_path: Path) -> None:
     g = guard.CreditGuard(tmp_path / "usage.jsonl")
     assert g.allow(cost).cost == cost
+
+
+def test_unknown_spend_reserves_budget_until_month_end(tmp_path):
+    g = guard.CreditGuard(tmp_path / "usage.jsonl", now=datetime(2026, 10, 20, tzinfo=UTC))
+    g.record("odds", "x", 370, "ok", _usage(130, 370, 370))
+    g.record("odds", "y", 2, "ok", Usage(None, None, None, g.now.isoformat()))
+    g.record("odds", "z", 3, "error")
+    g.record("plan", None, 42, "refused")
+    assert g.spent_this_month() == 370 and g.reserved_this_month() == 5
+    assert not g.allow(1).allowed and g.allow(0).allowed
+    with pytest.raises(ValueError):
+        g.allow(-1)

@@ -37,7 +37,13 @@ def test_pull_dataset_restores_per_season_layout(
             pass
 
         def dataset_info(self, repo_id, revision=None):
-            return SimpleNamespace(sha="feedface")
+            return SimpleNamespace(
+                sha="feedface",
+                siblings=[
+                    SimpleNamespace(rfilename=p.relative_to(repo).as_posix())
+                    for p in repo.rglob("*.parquet")
+                ],
+            )
 
     monkeypatch.setattr(hf, "snapshot_download", fake_snapshot_download)
     monkeypatch.setattr(hf, "HfApi", FakeApi)

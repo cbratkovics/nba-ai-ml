@@ -53,9 +53,10 @@ def decide_slate(predictions: pd.DataFrame, d: date, artifact: dict[str, Any]) -
                     "band_80": [round(float(a["low_80"]), 2), round(float(a["high_80"]), 2)],
                 }
             edge = applied[("min10", t)].iloc[i]["edge"]
+            baseline = getattr(r, f"{t}_mean_last10")
             targets[t] = {
                 "prediction": round(float(getattr(r, f"pred_{t}")), 2),
-                "baseline_last10": round(float(getattr(r, f"{t}_mean_last10")), 2),
+                "baseline_last10": None if pd.isna(baseline) else round(float(baseline), 2),
                 "edge": None if pd.isna(edge) else round(float(edge), 2),
                 "populations": per_pop,
             }
@@ -116,7 +117,7 @@ def write_outputs(
     """decisions/<date>.json and decisions/latest.json (the same content)."""
     decisions_dir.mkdir(parents=True, exist_ok=True)
     payload = decide_slate(predictions, d, artifact)
-    text = json.dumps(payload, indent=2) + "\n"
+    text = json.dumps(payload, indent=2, allow_nan=False) + "\n"
     dated = decisions_dir / f"{d.isoformat()}.json"
     latest = decisions_dir / LATEST_FILE
     dated.write_text(text)

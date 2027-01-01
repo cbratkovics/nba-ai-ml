@@ -24,3 +24,13 @@
 '2026-12-23':
   forecast_sha256: bdacc0d3c542140f355012b7f04b8ecd87189e2b91a3afd44e370235ae16122e
   min_scored: 314
+
+# Three rebounds and two assists corrected in the Dec 22/23 source reports.
+# Require the reviewed prior scores and each exact stored -> incoming transition.
+'2026-12-20':
+  forecast_sha256: 3d0010a062e4c3d6c95ca0ca5bb4a5a1fe0cd33ea56c8b09ab20fe3290a461ac
+  min_scored: 203
+  correction:
+    prior_sha256: a57e275fd730189f578fa4b47395303de147548f87558cd0981031b11ba62c47
+    reports: ['2026-12-22', '2026-12-23']
+    fields: 5

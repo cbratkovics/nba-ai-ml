@@ -1,3 +1,4 @@
+import { matchesHoldout } from '@/lib/consistency'
 import PublicationStatus from '@/components/PublicationStatus'
 import Link from 'next/link'
 import { ExternalLink } from 'lucide-react'
@@ -35,7 +36,7 @@ const PREDICTORS = [
  */
 function allRowsView(gold: GoldHoldoutMetric[], manifest: Parameters<typeof goldSourceNote>[1]) {
   const rows = gold.filter((g) => g.population === 'all')
-  const complete = TARGETS.every((t) => rows.some((g) => g.target === t))
+  const complete = matchesHoldout(rows, ALL_ROWS_BASELINE)
   if (complete) {
     const model = {} as Record<Target, number | null>
     const baseline = {} as Record<Target, number | null>
@@ -46,7 +47,7 @@ function allRowsView(gold: GoldHoldoutMetric[], manifest: Parameters<typeof gold
     }
     return {
       source: 'gold' as const,
-      n: Math.max(...rows.map((g) => g.n)),
+      n: rows[0].n,
       nDates: null as number | null,
       model,
       baseline,
@@ -62,7 +63,7 @@ function allRowsView(gold: GoldHoldoutMetric[], manifest: Parameters<typeof gold
     model: d.model_mae,
     baseline: d.baseline_last10_mae,
     baselineWins: d.baseline_wins,
-    note: `Source: ${d.source_file} in the repository, a committed copy of the replay's daily MAE file in the dataset repo (the gold export mart_holdout_metrics.json was not available at render time).`,
+    note: `Source: ${d.source_file} in the repository, a committed copy of the replay's daily MAE file in the dataset repo (mart_holdout_metrics.json was unavailable or inconsistent with the committed report).`,
   }
 }
 

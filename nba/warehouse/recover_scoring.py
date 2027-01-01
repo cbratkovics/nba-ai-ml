@@ -12,41 +12,12 @@ import yaml
 from huggingface_hub import CommitOperationAdd, hf_hub_download
 
 from nba import config
-from nba.predict import residuals, verify_scoring
+from nba.predict import refresh, residuals, verify_scoring
 from nba.storage import dataset_card, hf
 from nba.warehouse import load, publish
 from nba.warehouse.reconcile_scoring import reconcile
 
 METRICS = config.PREDICTIONS_DIR / residuals.ROLLING_FILE
-
-
-def _validate_initial_slate(day: date, slate: pd.DataFrame) -> None:
-    """A missing score can only be created for an intact, pre-tip archive."""
-    keys = ["game_id", "player_id"]
-    if (
-        slate.empty
-        or set(slate["date"].astype(str)) != {str(day)}
-        or slate[keys].isna().any().any()
-        or slate.duplicated(keys).any()
-    ):
-        raise ValueError(f"Invalid archived slate for {day}")
-    generated = pd.to_datetime(slate["generated_at"], utc=True)
-    tip = pd.to_datetime(slate["tip_off_utc"], utc=True)
-    if not (generated < tip).all():
-        raise ValueError(f"Missing or late forecast timestamp for {day}")
-
-
-def _previous_matches(old: pd.DataFrame, current: pd.DataFrame) -> int:
-    # Never lose or silently revise a previously scored row.
-    keys = ["game_id", "player_id", "model_revision"]
-    before = old.set_index(keys).sort_index()
-    after = current.set_index(keys).sort_index()
-    if not before.index.is_unique or not after.index.is_unique:
-        raise ValueError("Duplicate forecast keys")
-    pd.testing.assert_index_equal(before.index, after.index)
-    known = before["has_actual"]
-    pd.testing.assert_frame_equal(before[known], after[known], check_exact=True, check_dtype=False)
-    return int(known.sum())
 
 
 def rescore(root: Path, request: dict[date, dict]) -> None:
@@ -74,22 +45,38 @@ def rescore(root: Path, request: dict[date, dict]) -> None:
             if initial:
                 if not check.get("initial_matches_by_game"):
                     raise ValueError(f"Missing scoring publication not approved for {day}")
-                _validate_initial_slate(day, slate)
+                refresh.validate_slate(day, slate)
 
             result = residuals.compute(day, slate, pd.read_parquet(root / logs), work)
             current, line = result.residuals, result.line
+            corrected = 0
             if initial:
                 counts = current.groupby("game_id")["has_actual"].sum().to_dict()
                 if counts != check["initial_matches_by_game"] or not all(counts.values()):
                     raise ValueError(f"Box score matches disagree with review for {day}")
                 previous = 0
             else:
-                previous = _previous_matches(pd.read_parquet(archived[day]), current)
+                old = pd.read_parquet(archived[day])
+                previous = int(old.has_actual.sum())
+                review = check.get("correction")
+                reports = []
+                if review:
+                    reports = refresh.read_reports(
+                        root, [date.fromisoformat(d) for d in review["reports"]]
+                    )
+                corrected = refresh.validate_update(day, old, current, reports)
+                if corrected and (
+                    not review
+                    or corrected != review["fields"]
+                    or hashlib.sha256(archived[day].read_bytes()).hexdigest()
+                    != review["prior_sha256"]
+                ):
+                    raise ValueError(f"Unreviewed corrections for {day}")
             if line["n_with_actuals"] < check["min_scored"]:
                 raise ValueError(f"Fewer matches than reviewed for {day}")
             added = line["n_with_actuals"] - previous
-            print(f"{result.message}, newly scored={added}")
-            if not initial and not added:
+            print(f"{result.message}, newly scored={added}, corrected stats={corrected}")
+            if not initial and not added and not corrected:
                 line["generated_at"] = by_day[day]["generated_at"]
             by_day[day] = line
 
@@ -144,7 +131,12 @@ def check_and_publish(root: Path, revision: str, days: list[date], *, push: bool
         *(config.RESIDUALS_DIR / f"{d}.parquet" for d in days),
     ]
     updates = {p.as_posix(): root / p for p in paths}
-    updates.update({f"{config.HF_GOLD_PREFIX}/{p.name}": p for p in publish.export_files(exports)})
+    updates.update(
+        {
+            f"{config.HF_GOLD_PREFIX}/{p.name}": p
+            for p in publish.export_files(exports, revision=revision)
+        }
+    )
     result = hf._api(require_token=True).create_commit(
         repo_id=config.HF_DATASET_REPO,
         repo_type="dataset",
@@ -171,7 +163,9 @@ def main() -> None:
     revision = manifest["dataset_revision"]
     if not revision or not request:
         raise ValueError("Expected a pinned load and at least one reviewed date")
-    if args.action == "publish" and not manifest["families"].get(config.LINES_DIR.as_posix()):
+    if args.action == "publish" and not all(
+        manifest["families"].get(p.as_posix()) for p in (config.LINES_DIR, config.CAPTURES_DIR)
+    ):
         raise ValueError("Private lines missing, refusing to replace the published ledger")
     if args.action == "stage":
         stage(root, revision, request)

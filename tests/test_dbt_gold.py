@@ -153,12 +153,19 @@ def warehouse(tmp_path, game_logs):
 
 
 def test_policy_marts_are_empty_without_an_artifact(tmp_path, warehouse) -> None:
-    root, reports, _, _ = warehouse
+    root, reports, rows, _ = warehouse
+    # An older replay on disk must not duplicate the selected holdout in gold.
+    stale = root / "replay" / "2019-20" / "residuals"
+    stale.mkdir(parents=True)
+    rows.to_parquet(stale / "fixture.parquet", index=False)
     db = tmp_path / "nba.duckdb"
     statuses = _dbt(db, root, reports, "+mart_policy_metrics", "+mart_policy_sweep")
     assert all(s in ("success", "pass") for s in statuses.values()), statuses
     con = duckdb.connect(str(db), read_only=True)
     try:
+        assert con.execute("select count(*) from bronze.brz_replay_residuals").fetchone()[0] == len(
+            rows
+        )
         assert con.execute("select count(*) from gold.fct_decision_policy").fetchone()[0] > 0
         assert (
             con.execute(

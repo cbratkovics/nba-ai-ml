@@ -1,3 +1,4 @@
+import { briefDates } from '@/lib/consistency'
 import { ProductAge } from '@/components/PublicationStatus'
 import Link from 'next/link'
 import {
@@ -66,7 +67,7 @@ export default async function BriefPage({
     getReplayDaily(),
   ])
   const brief = fetched.data
-  const dates = index.data?.dates ?? []
+  const dates = briefDates(index.data?.dates ?? [], brief?.date)
   const lastReplayDate = daily.data?.last_date ?? null
   const mode = brief ? briefMode(brief.date, lastReplayDate) : null
 
@@ -102,7 +103,7 @@ export default async function BriefPage({
                 defaultValue={brief?.date ?? index.data?.latest ?? ''}
                 className="rounded-md border border-white/10 bg-card px-2 py-1 text-text-primary"
               >
-                {[...dates].reverse().map((d) => (
+                {dates.map((d) => (
                   <option key={d} value={d}>
                     {d} · {briefMode(d, lastReplayDate)}
                   </option>

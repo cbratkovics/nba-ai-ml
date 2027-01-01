@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      REQUESTED_TARGET: ${{ inputs.target || 'motherduck' }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
       NBA_DUCKDB_PATH: .duckdb/nba.duckdb
@@ -64,7 +65,7 @@ jobs:
       - name: Choose the target
         id: target
         run: |
-          want="${{ inputs.target || 'motherduck' }}"
+          want="$REQUESTED_TARGET"
           if [ "$want" = "motherduck" ] && [ -n "$MOTHERDUCK_TOKEN" ]; then
             echo "target=motherduck" >> "$GITHUB_OUTPUT"
           else
@@ -86,6 +87,11 @@ jobs:
           dbt build --project-dir dbt --profiles-dir dbt --full-refresh 2>&1 | tee dbt.log
           # Keep the build results intact for warning checks after run-operation.
           dbt run-operation export_gold --project-dir dbt --profiles-dir dbt --target-path target/export
+          if [ "$RECOVER" = true ]; then
+            python -m nba.warehouse.reconcile_scoring --staged
+          else
+            python -m nba.warehouse.reconcile_scoring
+          fi
 
       - name: Reconcile the staged recovery on a non-publishing run
         if: ${{ inputs.recover_december && !inputs.publish }}

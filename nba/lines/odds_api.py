@@ -39,8 +39,9 @@ class Usage:
         def _int(name: str) -> int | None:
             value = headers.get(name)
             try:
-                return int(float(value)) if value is not None else None
-            except ValueError:
+                n = float(value)
+                return int(n) if n >= 0 and n.is_integer() else None
+            except (TypeError, ValueError, OverflowError):
                 return None
 
         return cls(
@@ -74,12 +75,20 @@ class OddsApi:
 
     def _get(self, path: str, params: dict[str, Any]) -> Answer:
         url = f"{config.ODDS_API_BASE}{path}"
-        r = self.session.get(url, params={**params, "apiKey": self.api_key}, timeout=TIMEOUT)
+        try:
+            r = self.session.get(url, params={**params, "apiKey": self.api_key}, timeout=TIMEOUT)
+        except requests.RequestException as exc:
+            # Request exceptions can include the entire URL, including the private key.
+            raise OddsApiError(f"{path}: {type(exc).__name__}") from None
         usage = Usage.from_headers(r.headers)
         if r.status_code >= 400:
             body = r.text[:300].replace(self.api_key, "***")
             raise OddsApiError(f"{path}: HTTP {r.status_code}: {body}")
-        return Answer(data=r.json(), usage=usage, endpoint=path)
+        try:
+            data = r.json()
+        except ValueError:
+            raise OddsApiError(f"{path}: invalid JSON") from None
+        return Answer(data=data, usage=usage, endpoint=path)
 
     def events(self, commence_from: str | None = None, commence_to: str | None = None) -> Answer:
         """Upcoming and live events (0 credits). ISO-8601 UTC bounds, e.g. 2026-10-20T00:00:00Z."""

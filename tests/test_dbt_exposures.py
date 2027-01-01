@@ -9,6 +9,7 @@ import re
 import pytest
 
 from nba import config
+from nba.warehouse import publish
 from tests.test_dbt_counts import _parse
 
 pytest.importorskip("dbt.cli.main")
@@ -78,6 +79,14 @@ def test_the_export_exposure_names_exactly_the_exported_gold_models(manifest: di
     exported = _exported_models(manifest)
     listed = _deps(manifest, _exposures(manifest)["hf_gold_export"])
     assert listed == exported, listed ^ exported
+    assert publish.PUBLIC_MARTS == exported
+    assert publish.JSON_MARTS == {
+        n["alias"]
+        for n in manifest["nodes"].values()
+        if n["resource_type"] == "model"
+        and "gold" in n["tags"]
+        and (n["config"].get("meta") or {}).get("export_json", False)
+    }
     assert "fct_paper_bet" not in listed and "int_player_game_features" not in listed
 
 

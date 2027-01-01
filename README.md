@@ -56,7 +56,7 @@ The model's 23 `asof_v1` features are rendered in SQL (`int_player_game_features
 
 ### Run evidence
 
-[Run records](reports/runs.json) link each cited Actions run to a workflow, commit and conclusion. The following observations are dated. Use the [recovery checks](docs/RUNBOOK.md#recovering-a-missing-nightly-publication) to verify a later night.
+[Run records](reports/runs.json) link each cited Actions run to a workflow, commit and conclusion. The following observations are dated. The [scoring checks](docs/RUNBOOK.md#nightly-scoring-and-publication-checks) cover late box scores, verified stat corrections, rolling error and public export validation. Use the [recovery checks](docs/RUNBOOK.md#recovering-a-missing-nightly-publication) to verify a later night.
 
 | Process | Verified result | Boundary |
 |---|---|---|

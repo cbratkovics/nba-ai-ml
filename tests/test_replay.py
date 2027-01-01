@@ -144,43 +144,36 @@ def test_cli_writes_report_and_exit_code(
         )
     )
     out = tmp_path / "replay.json"
-    rc = replay.main(
-        [
-            "--season",
-            "2025-26",
-            "--schedule-dir",
-            str(sched_dir),
-            "--data-dir",
-            str(data_dir),
-            "--metrics",
-            str(metrics_path),
-            "--out",
-            str(out),
-            "--no-pull",
-        ]
-    )
-    assert rc == 0
+    args = [
+        "--season",
+        "2025-26",
+        "--schedule-dir",
+        str(sched_dir),
+        "--data-dir",
+        str(data_dir),
+        "--metrics",
+        str(metrics_path),
+        "--out",
+        str(out),
+        "--products-dir",
+        str(tmp_path / "products"),
+        "--no-pull",
+    ]
+    assert replay.main(args) == 0
     report = json.loads(out.read_text())
     assert report["passed"] is True and report["season"] == "2025-26"
     assert "REPLAY PASSED" in capsys.readouterr().out
-    rc = replay.main(
-        [
-            "--season",
-            "2025-26",
-            "--schedule-dir",
-            str(sched_dir),
-            "--data-dir",
-            str(data_dir),
-            "--metrics",
-            str(metrics_path),
-            "--out",
-            str(out),
-            "--tolerance",
-            "0",
-            "--no-pull",
-        ]
-    )
-    assert rc == 0  # exact equality still passes at tolerance 0
+    assert replay.main([*args, "--tolerance", "0"]) == 0
+
+    def refuse_upload(*args, **kwargs):
+        pytest.fail("failed replay must not replace published artifacts")
+
+    monkeypatch.setattr(replay.hf, "push_products", refuse_upload)
+    metrics = json.loads(metrics_path.read_text())
+    metrics["metrics"]["pts"]["model"]["mae"] += 0.05001
+    metrics_path.write_text(json.dumps(metrics))
+    assert replay.main([*args, "--push-products"]) == 1
+    assert "skipping upload" in capsys.readouterr().out
 
 
 def test_products_daily_mae_and_sample(
@@ -311,3 +304,30 @@ def test_push_products_handles_nested_replay_folder(
     assert seen == ["replay/2025-26/daily_mae.json"]
     with pytest.raises(ValueError, match="not inside a product folder"):
         hf.push_products(root, files=[root / "reports" / "x.json"])
+
+
+def test_partial_replay_scopes_missed_rows_and_uses_unrounded_error(
+    game_logs: pd.DataFrame, sched: pd.DataFrame
+) -> None:
+    d = sched.game_date.max().date()
+    models = fake_models()
+    combined, info = replay.replay_season("2025-26", game_logs, sched, models, "rev", [d])
+    missed = replay.unpredicted_actual_rows(game_logs, info["season_game_ids"], combined)
+    assert missed["all"] == 0
+    mae = replay._mae(combined[combined.in_metrics_population])
+    metrics = {"metrics": {t: {"model": {"mae": mae[t] + 0.05001, "n": 1}} for t in config.TARGETS}}
+    report = replay.summarize("2025-26", combined, info, game_logs, metrics, models, "rev")
+    assert not report["passed"]
+    assert report["diff_vs_metrics_json"]["pts"] == pytest.approx(-0.05001)
+
+
+def test_empty_replay_does_not_pass_or_crash(
+    game_logs: pd.DataFrame, sched: pd.DataFrame, tmp_path: Path
+) -> None:
+    models = fake_models()
+    combined, info = replay.replay_season("2025-26", game_logs, sched, models, "rev", [])
+    metrics = {"metrics": {t: {"model": {"mae": 1.2, "n": 1}} for t in config.TARGETS}}
+    report = replay.summarize("2025-26", combined, info, game_logs, metrics, models, "rev")
+    assert report["n_predicted"] == 0 and not report["passed"]
+    assert report["unpredicted_actual_rows"]["all"] == 0
+    replay.write_products("2025-26", combined, report, models, "rev", tmp_path)

@@ -1,12 +1,13 @@
 """Load the warehouse's source files from Hugging Face into data/warehouse/.
 
-Bronze reads files, never the Kaggle CSV: the five per-season game-log parquet files at a
+Bronze reads files, never the Kaggle CSV: the per-season game-log parquet files at a
 pinned dataset revision, the nightly products (predictions/, residuals/, daily_reports/),
 and the replay residuals for the holdout season. Every family lands under one root that the
 dbt sources point at (var `warehouse_root`), and `load_manifest.json` records the revision,
 file counts and load time so the warehouse can say which snapshot it was built from.
 
-The committed reports (reports/*.json) are read by dbt in place; nothing copies them.
+dbt reads the committed reports (reports/*.json) in place. When using --season, also set
+the dbt holdout_season variable to the same value.
 
 Usage:
     python -m nba.warehouse.load [--root data/warehouse] [--revision main|<sha>]
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -36,7 +38,12 @@ PRODUCT_FAMILIES: tuple[tuple[str, str], ...] = (
 )
 
 
+PRIVATE_FAMILIES = ((config.LINES_DIR, "*.parquet"), (config.CAPTURES_DIR, "*.json"))
+
+
 def replay_residuals_prefix(season: str) -> str:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", season):
+        raise ValueError(f"Expected a YYYY-YY replay season, got {season!r}")
     return f"{config.HF_REPLAY_PREFIX}/{season}/residuals"
 
 
@@ -75,41 +82,73 @@ def write_manifest(
     return manifest
 
 
+def _sync_family(source: Path, dest: Path, pattern: str) -> None:
+    """Move just the files read by dbt. Clear managed files absent from this snapshot."""
+    if dest.is_symlink():
+        raise ValueError(f"Refusing to replace files under symlink {dest}")
+    dest.mkdir(parents=True, exist_ok=True)
+    incoming = {p.name: p for p in source.glob(pattern) if p.is_file()}
+    for path in dest.glob(pattern):
+        if path.name not in incoming and (path.is_file() or path.is_symlink()):
+            path.unlink()
+    for name, path in incoming.items():
+        path.replace(dest / name)
+
+
 def load(root: Path = DEFAULT_ROOT, revision: str | None = None, season: str | None = None) -> dict:
-    """Download every source family at one dataset-repo revision. Returns the manifest."""
+    """Stage one pinned public snapshot and its derived files before replacing a prior load."""
     from huggingface_hub import HfApi, snapshot_download
 
-    from nba.storage import hf
+    from nba.storage import local
+    from nba.warehouse import features
 
     season = season or config.HOLDOUT_SEASON
+    families = (
+        (config.HF_DATASET_PREFIX, f"{local.FILE_PREFIX}*.parquet"),
+        *PRODUCT_FAMILIES,
+        (replay_residuals_prefix(season), "*.parquet"),
+    )
     api = HfApi(token=config.hf_token())
-    sha = api.dataset_info(config.HF_DATASET_REPO, revision=revision).sha
+    info = api.dataset_info(config.HF_DATASET_REPO, revision=revision)
+    sha = info.sha
+    if not sha or info.siblings is None:
+        raise ValueError("Expected a pinned dataset and its file list")
     root.mkdir(parents=True, exist_ok=True)
-    hf.pull_dataset(root / config.HF_DATASET_PREFIX, revision=sha)
-    patterns = [f"{folder}/{pattern}" for folder, pattern in PRODUCT_FAMILIES]
-    patterns.append(f"{replay_residuals_prefix(season)}/*.parquet")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp)
         snapshot_download(
             config.HF_DATASET_REPO,
             repo_type="dataset",
             revision=sha,
-            allow_patterns=patterns,
+            allow_patterns=[f"{folder}/{pattern}" for folder, pattern in families],
             local_dir=tmp,
             token=config.hf_token(),
         )
-        for folder in [f for f, _ in PRODUCT_FAMILIES] + [replay_residuals_prefix(season)]:
-            src = Path(tmp) / folder
-            dest = root / folder
-            if dest.exists():
-                shutil.rmtree(dest)
-            dest.mkdir(parents=True, exist_ok=True)
-            if src.is_dir():
-                for f in sorted(src.iterdir()):
-                    if f.is_file():
-                        shutil.copyfile(f, dest / f.name)
-    n_lines = load_private_lines(root)
-    stage_capture_archive(root, n_lines)
-    write_features(root)
+        logs = stage / config.HF_DATASET_PREFIX
+        if not local.list_parquet(logs):
+            raise FileNotFoundError(f"No game logs in {config.HF_DATASET_REPO}@{sha}")
+        # A partial cache or failed transfer must not masquerade as an empty night.
+        inventory = [Path(f.rfilename) for f in info.siblings]
+        for folder, pattern in families:
+            expected = {p.name for p in inventory if p.parent == Path(folder) and p.match(pattern)}
+            present = {p.name for p in (stage / folder).glob(pattern) if p.is_file()}
+            if present != expected:
+                raise ValueError(f"Snapshot file mismatch in {folder} at {sha}")
+        (logs / local.REVISION_FILE).write_text(sha + "\n")
+        n_lines = load_private_lines(stage)
+        stage_capture_archive(stage, n_lines)
+        write_features(stage)
+        # A failed download or feature build leaves the previous load intact. If a
+        # filesystem operation fails below, no manifest can certify the mixed state.
+        (root / MANIFEST_FILE).unlink(missing_ok=True)
+        for folder, pattern in (
+            *families,
+            *PRIVATE_FAMILIES,
+            (config.HF_DATASET_PREFIX, local.REVISION_FILE),
+            ("ledger_archive", "*.parquet"),
+            ("features", features.features_path(stage).name),
+        ):
+            _sync_family(stage / folder, root / folder, pattern)
     return write_manifest(root, sha, season)
 
 
@@ -172,21 +211,22 @@ def load_private_lines(root: Path) -> int | None:
 
     from nba.lines import store
 
-    if not config.hf_token():
-        return None
-    for family in (config.LINES_DIR, config.CAPTURES_DIR):
-        dest = root / family
-        if dest.exists():
-            shutil.rmtree(dest)
-        dest.mkdir(parents=True, exist_ok=True)
-    try:
-        store.pull(root)
-    except HfHubHTTPError as exc:  # the private repo may not exist yet
-        print(
-            f"LOAD lines: private repo unavailable ({exc.__class__.__name__}); families left empty"
-        )
-        return None
-    return len(list((root / config.LINES_DIR).glob("*.parquet")))
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        private = Path(tmp)
+        available = bool(config.hf_token())
+        if available:
+            try:
+                store.pull(private)
+            except HfHubHTTPError as exc:
+                print(f"LOAD lines: private repo unavailable ({exc.__class__.__name__})")
+                available = False
+        # Drop stale private input on a tokenless rerun. Never stage usage logs,
+        # recommendations or a partial download in the dbt source tree.
+        for folder, pattern in PRIVATE_FAMILIES:
+            src = private / folder if available else private / "empty"
+            _sync_family(src, root / folder, pattern)
+    return _count(root, config.LINES_DIR.as_posix(), "*.parquet") if available else None
 
 
 def main(argv: list[str] | None = None) -> int:

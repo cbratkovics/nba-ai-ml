@@ -386,6 +386,15 @@ def run(
     # 4. one call per event, no retries
     rows: list[dict[str, Any]] = []
     for e in in_scope:
+        # Recheck against the latest provider balance. A response can revise
+        # the available credits after the initial full-plan check.
+        current = guard.allow(per_event, use_reserve=use_reserve)
+        if not current.allowed:
+            cap.notes.append(f"remaining calls refused: {current.reason}")
+            cap.guard = asdict(current)
+            print(f"CAPTURE {d}: remaining calls refused ({current.reason})")
+            guard.record("plan", None, per_event, "refused", note=current.reason)
+            break
         try:
             ans = api.event_odds(str(e["id"]))
         except OddsApiError as exc:

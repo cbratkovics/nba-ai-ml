@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
+      REQUESTED_SEASON: ${{ inputs.season }}
+      REQUESTED_TOLERANCE: ${{ inputs.tolerance }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -52,15 +54,15 @@ jobs:
         run: |
           set -o pipefail
           python -m nba.predict.replay \
-            --season "${{ inputs.season }}" \
+            --season "$REQUESTED_SEASON" \
             --download-schedule \
             --push-products \
-            --tolerance "${{ inputs.tolerance }}" 2>&1 | tee replay.log
+            --tolerance "$REQUESTED_TOLERANCE" 2>&1 | tee replay.log
 
       - name: Job summary
         if: always()
         run: |
-          { echo "## Replay ${{ inputs.season }}"; grep -E "^REPLAY " replay.log || true; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Replay $REQUESTED_SEASON"; grep -E "^REPLAY " replay.log || true; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report
         if: always()

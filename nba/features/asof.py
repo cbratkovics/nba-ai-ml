@@ -53,14 +53,11 @@ def feature_columns(windows: tuple[int, ...] = config.ROLLING_WINDOWS) -> list[s
 FEATURE_COLUMNS: list[str] = feature_columns()
 
 
-def _prior_rolling_mean(s: pd.Series, window: int) -> pd.Series:
-    """Mean of the previous `window` values, excluding the current one."""
-    return s.shift(1).rolling(window, min_periods=1).mean()
-
-
-def _prior_expanding_mean(s: pd.Series) -> pd.Series:
-    """Mean of all previous values, excluding the current one."""
-    return s.shift(1).expanding(min_periods=1).mean()
+def _prior_means(df: pd.DataFrame, key: str, stats: tuple[str, ...]) -> pd.DataFrame:
+    """Shift within each group before expanding, retaining the original row index."""
+    groups = [df["player_id"], df[key]]
+    prior = df.groupby(groups, sort=False)[list(stats)].shift()
+    return prior.groupby(groups, sort=False).expanding().mean().droplevel([0, 1])
 
 
 def build_features(
@@ -74,17 +71,22 @@ def build_features(
     df = schema.validate(game_logs)
     df = df.sort_values(["player_id", "game_date", "game_id"]).reset_index(drop=True)
 
+    # There is no tip-off order in a date-only history. Breaking a same-day tie
+    # by game_id would allow one game's box score into the other's features.
+    if df.duplicated(["player_id", "game_date"]).any():
+        raise ValueError("multiple games for the same player and date")
     out = df[list(ID_COLUMNS) + list(TARGET_COLUMNS)].copy()
 
     by_player = df.groupby("player_id", sort=False)
     by_player_season = df.groupby(["player_id", "season"], sort=False)
-    by_player_opp = df.groupby(["player_id", "opponent"], sort=False)
 
-    for stat in STAT_COLUMNS:
-        for w in windows:
-            out[f"{stat}_mean_last{w}"] = by_player[stat].transform(_prior_rolling_mean, w)
-        out[f"{stat}_mean_season"] = by_player_season[stat].transform(_prior_expanding_mean)
-
+    # Aggregate all statistics together. Avoid a Python callback per player,
+    # season and opponent for every feature in training, replay and nightly runs.
+    prior = by_player[list(STAT_COLUMNS)].shift().groupby(df["player_id"], sort=False)
+    for w in windows:
+        means = prior.rolling(w, min_periods=1).mean().droplevel(0)
+        out[[f"{stat}_mean_last{w}" for stat in STAT_COLUMNS]] = means
+    out[[f"{stat}_mean_season" for stat in STAT_COLUMNS]] = _prior_means(df, "season", STAT_COLUMNS)
     out["games_played_season"] = by_player_season.cumcount().astype("int64")
 
     days_rest = by_player["game_date"].diff().dt.days.astype("float64")
@@ -92,8 +94,9 @@ def build_features(
     out["back_to_back"] = (days_rest == 1).astype("int64")
     out["home"] = df["home"].astype("int64")
 
-    for stat in VS_OPP_STATS:
-        out[f"{stat}_mean_vs_opp"] = by_player_opp[stat].transform(_prior_expanding_mean)
+    out[[f"{stat}_mean_vs_opp" for stat in VS_OPP_STATS]] = _prior_means(
+        df, "opponent", VS_OPP_STATS
+    )
 
     return out[list(ID_COLUMNS) + list(TARGET_COLUMNS) + feature_columns(windows)]
 
@@ -115,8 +118,8 @@ def features_for_pending(game_logs: pd.DataFrame, pending: pd.DataFrame) -> pd.D
 
     `pending` has one row per (player_id, game_id) with PENDING_COLUMNS. Each pending
     row is appended to the history with zeroed statistics so `build_features` can run;
-    because every feature is shifted by one game, a pending row's own (zero) stats never
-    reach its features, and pending rows for different players cannot see each other.
+    each slate date is evaluated independently so earlier placeholders never contribute
+    to a later slate. Only players on the slate need their history processed.
     Returns ID_COLUMNS + FEATURE_COLUMNS for the pending rows only.
     """
     missing = [c for c in PENDING_COLUMNS if c not in pending.columns]
@@ -124,18 +127,24 @@ def features_for_pending(game_logs: pd.DataFrame, pending: pd.DataFrame) -> pd.D
         raise KeyError(f"pending rows are missing columns: {missing}")
     history = schema.validate(game_logs)
     keys = list(schema.KEY_COLUMNS)
-    clash = pending.merge(history[keys], on=keys, how="inner")
-    if not clash.empty:
-        raise ValueError(f"{len(clash)} pending rows already exist in the game logs")
-
     filler = pd.DataFrame({c: pending[c] for c in PENDING_COLUMNS})
     for col, dtype in schema.COLUMNS.items():
         if col in filler.columns:
             continue
         filler[col] = 0.0 if dtype == "float64" else 0 if dtype == "int64" else "pending"
-    filler = schema.coerce(filler)
-    combined = pd.concat([history, filler], ignore_index=True)
-    features = build_features(combined)
-    pending_keys = pending[keys].drop_duplicates()
-    out = features.merge(pending_keys, on=keys, how="inner")
-    return out[list(ID_COLUMNS) + FEATURE_COLUMNS].reset_index(drop=True)
+    filler = schema.validate(schema.coerce(filler))
+    clash = filler.merge(history[keys], on=keys, how="inner")
+    if not clash.empty:
+        raise ValueError(f"{len(clash)} pending rows already exist in the game logs")
+
+    columns = list(ID_COLUMNS) + FEATURE_COLUMNS
+    if filler.empty:
+        return pd.DataFrame(columns=columns)
+    parts = []
+    for day, slate in filler.groupby("game_date"):
+        prior = history[
+            (history["game_date"] < day) & history["player_id"].isin(slate["player_id"])
+        ]
+        features = build_features(pd.concat([prior, slate], ignore_index=True))
+        parts.append(features.loc[features["game_date"] == day, columns])
+    return pd.concat(parts).sort_values(["player_id", "game_date"]).reset_index(drop=True)

@@ -2,7 +2,7 @@
     small marts the site reads (meta export_json=true, ADR-0033) to <out_dir>/<alias>.json as
     well (a JSON array of row objects, the shape a browser fetch wants), plus
     _export_manifest.json (model, row count, parquet path, json path or null, exported_at_utc,
-    target, invocation id, git commit).
+    target, invocation id, git commit, source dataset revision).
     Run after `dbt build`:  dbt run-operation export_gold [--args "{out_dir: data/warehouse/export}"]
     The nightly job pushes the exported marts to the Hugging Face dataset repo under gold/. -#}
 {% macro export_gold(out_dir='data/warehouse/export') %}
@@ -35,8 +35,8 @@
         {% set commit = env_var('GITHUB_SHA', '') %}
         {% do run_query(
             "copy (select model, row_count, path, json_path, '" ~ run_started_at.strftime('%Y-%m-%dT%H:%M:%S+00:00') ~ "' as exported_at_utc, '"
-            ~ target.name ~ "' as target, '" ~ invocation_id ~ "' as invocation_id, '" ~ commit ~ "' as code_commit from ("
-            ~ manifest_rows | join(' union all ') ~ ") order by model) to '" ~ out_dir ~ "/_export_manifest.json' (format json, array true)"
+            ~ target.name ~ "' as target, '" ~ invocation_id ~ "' as invocation_id, '" ~ commit ~ "' as code_commit, dataset_revision from ("
+            ~ manifest_rows | join(' union all ') ~ ") as marts cross join " ~ ref('brz_load_manifest') ~ " order by model) to '" ~ out_dir ~ "/_export_manifest.json' (format json, array true)"
         ) %}
         {% do log("export_gold: wrote " ~ out_dir ~ "/_export_manifest.json", info=true) %}
     {% endif %}

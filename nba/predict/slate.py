@@ -160,7 +160,7 @@ def score_pending(
     out["input_staleness_days"] = out["days_rest"].astype("float64")
     if games is not None and {"tip_off_utc", "event_id", "schedule_source"} <= set(games.columns):
         attrs = games[["game_id", "tip_off_utc", "event_id", "schedule_source"]].drop_duplicates()
-        out = out.merge(attrs, on="game_id", how="left")
+        out = out.merge(attrs, on="game_id", how="left", validate="many_to_one")
     else:
         out["tip_off_utc"] = pd.NaT
         out["event_id"] = pd.Series([pd.NA] * len(out), index=out.index, dtype="string")
@@ -224,8 +224,11 @@ def run_slate(
             f"SLATE {d}: no games on this date ({source_name} lists {len(sched)} "
             f"regular-season games, none on {d})",
         )
-    models = load_models()
     pending = pending_rows(game_logs, games, d)
+    missing_games = set(games["game_id"]) - set(pending["game_id"])
+    if missing_games:
+        raise ValueError(f"SLATE {d}: no rostered players for games {sorted(missing_games)}")
+    models = load_models()
     predictions = score_pending(game_logs, pending, models, dataset_revision, games=games)
     return SlateResult(
         SlateStatus.OK,

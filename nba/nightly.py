@@ -1,7 +1,7 @@
-"""Nightly orchestration: ingest -> residuals for yesterday -> slate for today -> push.
+"""Nightly orchestration: ingest -> recent residuals -> slate for today -> push.
 
 One process so the files written by each step are known exactly and only those are
-uploaded. Steps: ingest -> residuals for yesterday -> analyst brief for yesterday ->
+uploaded. Steps: ingest -> recent residuals -> analyst brief for yesterday ->
 slate for today -> decisions for today -> drift check -> push. Outcomes that are not errors
 exit 0 with one explicit line each:
 
@@ -35,7 +35,7 @@ from nba.decisions import evaluate as policy_evaluate
 from nba.drift import reference as drift_reference
 from nba.drift import run as drift_run
 from nba.ingest import kaggle_daily, schedule
-from nba.predict import model, residuals, slate
+from nba.predict import model, refresh, residuals, slate
 from nba.storage import hf, local
 
 SUMMARY_PATH = Path("data") / "nightly_summary.json"
@@ -77,6 +77,7 @@ class NightlySummary:
     dataset_revision: str | None = None
     ingest: dict[str, Any] = field(default_factory=dict)
     residuals: dict[str, Any] = field(default_factory=dict)
+    scoring_updates: list[dict] = field(default_factory=list)
     agent: dict[str, Any] = field(default_factory=dict)
     slate: dict[str, Any] = field(default_factory=dict)
     decisions: dict[str, Any] = field(default_factory=dict)
@@ -91,6 +92,60 @@ class NightlySummary:
         self.lines.append(line)
 
 
+def product_patterns(today: date) -> list[str]:
+    """Read the scoring horizon, season-to-date analyst inputs and drift history."""
+    first = min(
+        date(today.year if today.month >= 10 else today.year - 1, 10, 1),
+        today - timedelta(days=agent_tools.MAX_DAYS),
+    )
+    months = {str(today - timedelta(days=i))[:7] for i in range((today - first).days + 1)}
+    patterns = [
+        f"predictions/{residuals.ROLLING_FILE}",
+        f"decisions/{today}.json",
+        "drift/*.json",
+        f"replay/{config.HOLDOUT_SEASON}/daily_mae.json",
+        *(
+            f"gold/{name}.parquet"
+            for name in (
+                "mart_daily_metrics",
+                "mart_restatement_lag",
+                "mart_drift",
+                "fct_decision_policy",
+            )
+        ),
+    ]
+    for month in sorted(months):
+        patterns.extend(
+            [
+                f"residuals/{month}-*.parquet",
+                f"daily_reports/{month}-*.json",
+                f"ingest_changes/{month}-*.json",
+                f"replay/{config.HOLDOUT_SEASON}/residuals/{month}-*.parquet",
+            ]
+        )
+    patterns.extend(
+        f"predictions/{today - timedelta(days=i)}.parquet" for i in range(refresh.LOOKBACK + 1)
+    )
+    return patterns
+
+
+def retry_from(predictions_dir: Path, today: date) -> date | None:
+    """Reopen the ingest window for late games and entirely missed nights."""
+    path = predictions_dir / residuals.ROLLING_FILE
+    rows = (
+        [json.loads(s) for s in path.read_text().splitlines() if s.strip()] if path.exists() else []
+    )
+    if any(row["date"] >= str(today) for row in rows):
+        raise ValueError(
+            "Historical nightly replay would overwrite newer products. Use reviewed recovery."
+        )
+    for offset in range(refresh.LOOKBACK, config.DAILY_LOOKBACK_DAYS, -1):
+        day = today - timedelta(days=offset)
+        if (predictions_dir / f"{day}.parquet").is_file():
+            return day
+    return None
+
+
 def run(
     d: date,
     push: bool,
@@ -102,11 +157,13 @@ def run(
     summary = NightlySummary(date=d.isoformat(), push=push)
     data_dir = root / config.DATA_DIR
     predictions_dir = root / config.PREDICTIONS_DIR
-    residuals_dir = root / config.RESIDUALS_DIR
 
     # 1. Ingest (pulls the stored game logs first when pushing; local runs use data_dir as-is).
     revision = hf.pull_dataset(data_dir) if push else None
     summary.dataset_revision = revision
+    if push:
+        hf.pull_products(root, revision=revision, patterns=product_patterns(d))
+    retry = retry_from(predictions_dir, d)
     if local_dump is not None:
         dump_dir = local_dump
         sched = schedule.schedule_path(dump_dir, d)
@@ -125,6 +182,7 @@ def run(
         push=push,
         stored_revision=revision,
         schedule_file=schedule_file,
+        retry_from=retry,
     )
     summary.ingest = {
         k: report[k] for k in ("counts", "seasons_written", "pushed", "dataset_revision_after")
@@ -145,17 +203,25 @@ def run(
     report_copy.write_text(json.dumps(report, indent=2) + "\n")
     written: list[Path] = [report_copy]
 
-    # 2. Residuals for yesterday (needs prior products for the rolling window).
-    if push:
-        hf.pull_products(root)
+    # 2. Repair late arrivals and refresh affected rolling windows in a single publication.
     yesterday = d - timedelta(days=1)
-    pred_path = predictions_dir / f"{yesterday.isoformat()}.parquet"
-    if pred_path.exists():
-        result = residuals.compute(yesterday, pd.read_parquet(pred_path), game_logs, residuals_dir)
-        rolling = residuals.append_rolling_line(predictions_dir, result.line)
-        written += [residuals_dir / f"{yesterday.isoformat()}.parquet", rolling]
+    changed, summary.scoring_updates = refresh.recent(root, d, game_logs, live=push)
+    written.extend(changed)
+    for update in summary.scoring_updates:
+        summary.log(
+            f"RESIDUALS {update['date']}: new matches={update['new_matches']}, "
+            f"corrections={update['corrected_stats']}, scores changed={update['scores_changed']}"
+        )
+    metrics = predictions_dir / residuals.ROLLING_FILE
+    lines = (
+        [json.loads(s) for s in metrics.read_text().splitlines() if s.strip()]
+        if metrics.exists()
+        else []
+    )
+    prior = next((row for row in lines if row["date"] == str(yesterday)), None)
+    if prior is not None:
         summary.residuals = {
-            k: result.line[k]
+            k: prior[k]
             for k in (
                 "n_predicted",
                 "n_with_actuals",
@@ -164,10 +230,20 @@ def run(
                 "mae",
             )
         }
-        summary.log(result.message)
+        summary.log(
+            f"RESIDUALS {yesterday}: {prior['n_with_actuals']}/{prior['n_predicted']} scored"
+        )
     else:
         summary.residuals = {"status": "no_predictions"}
-        summary.log(f"RESIDUALS {yesterday}: no predictions file {pred_path}; nothing to score")
+        summary.log(f"RESIDUALS {yesterday}: no predictions file; nothing to score")
+    for row in lines:
+        if row["n_missing_game_not_ingested"] and row["date"] <= str(
+            d - timedelta(days=refresh.LOOKBACK)
+        ):
+            summary.log(
+                f"::warning::Missing box scores on {row['date']} need reviewed recovery "
+                f"({row['n_missing_game_not_ingested']} forecasts)"
+            )
 
     # 2c. Source stall (ADR-0031): nights that were slated but whose box scores never arrived,
     # counted from the rolling residual lines; distinct from "no schedule". Bets stay pending
@@ -187,6 +263,11 @@ def run(
             root=root,
             data_dir=data_dir,
             run_date=d,
+            updated_residual_dates=tuple(
+                date.fromisoformat(u["date"])
+                for u in summary.scoring_updates
+                if u["scores_changed"]
+            ),
             dump_dir=dump_dir if dump_dir.exists() else None,
         )
         known_dates = None
@@ -198,6 +279,9 @@ def run(
         brief, brief_files = agent_loop.run_and_write(
             ctx, yesterday, root / config.BRIEF_DIR, known_dates=known_dates
         )
+        if push and known_dates is None:
+            # A partial pull cannot establish the latest date or rebuild the full index.
+            brief_files = [p for p in brief_files if p.name not in {"index.json", "latest.json"}]
         written += brief_files
         summary.agent = {
             "status": brief["status"],
@@ -263,6 +347,8 @@ def run(
         summary.decisions = {"status": "preserved"}
         summary.log(f"SLATE {d}: preserved published predictions and decisions")
     elif outcome.status is slate.SlateStatus.OK:
+        if push:
+            refresh.validate_slate(d, outcome.predictions)
         parquet, latest = slate.write_outputs(outcome, predictions_dir)
         written += [parquet, latest]
         # 3b. Decisions for today's slate under the committed policy (ADR-0001).
@@ -318,7 +404,9 @@ def run(
 
     # 4. Push exactly the product files written tonight.
     if push and written:
-        sha = hf.push_products(root, files=written, message=f"Nightly {d}")
+        sha = hf.push_products(
+            root, files=written, message=f"Nightly {d}", parent_commit=summary.dataset_revision
+        )
         summary.products_pushed = [str(p.relative_to(root)) for p in written]
         summary.products_revision = sha
         summary.log(f"NIGHTLY {d}: pushed {len(written)} product files at {sha}")
