@@ -1,6 +1,7 @@
 # ruff: noqa: E501  (the placeholder card keeps the upstream README's long lines verbatim)
 import pandas as pd
 import pytest
+import yaml
 
 from nba import config
 from nba.storage import dataset_card
@@ -78,6 +79,51 @@ def test_render_fills_table_dnp_and_files_only() -> None:
 def test_render_is_idempotent() -> None:
     once = dataset_card.render_dataset_card(PLACEHOLDER_CARD, _summary())
     assert dataset_card.render_dataset_card(once, _summary()) == once
+
+
+def test_viewer_uses_only_seasonal_game_logs_on_legacy_and_committed_cards() -> None:
+    legacy = PLACEHOLDER_CARD.replace("license:", "# Manual comment\nlicense:")
+    rendered = dataset_card.render_dataset_card(legacy, _summary(), update_dnp=False)
+    assert "# Manual comment\nlicense: cc0-1.0" in rendered
+    for card in (rendered, (config.REPO_ROOT / dataset_card.CARD_PATH).read_text()):
+        assert yaml.safe_load(card.split("---", 2)[1])["configs"] == [
+            {
+                "config_name": "default",
+                "data_files": [{"split": "train", "path": "game_logs/game_logs_*.parquet"}],
+            }
+        ]
+        assert dataset_card.configure_viewer(card) == card
+
+
+@pytest.mark.parametrize("old_default", ["", "- config_name: default\n  data_files: '*'\n"])
+def test_viewer_retains_other_subsets_and_body(old_default: str) -> None:
+    card = (
+        "---\nconfigs:\n- config_name: extra\n  data_files: extra.csv\n"
+        f"{old_default}license: cc0-1.0\n---\nHand-written prose.\n"
+    )
+    out = dataset_card.configure_viewer(card)
+    assert out.endswith("license: cc0-1.0\n---\nHand-written prose.\n")
+    configs = yaml.safe_load(out.split("---", 2)[1])["configs"]
+    assert len(configs) == 2
+    by_name = {item["config_name"]: item["data_files"] for item in configs}
+    assert by_name == {
+        "extra": "extra.csv",
+        "default": [{"split": "train", "path": "game_logs/game_logs_*.parquet"}],
+    }
+    assert dataset_card.configure_viewer(out) == out
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        "configs: []\nconfigs: []",
+        "configs:\n- config_name: default\n- config_name: default",
+        "configs:\n- config_name: other\n  default: true",
+    ],
+)
+def test_viewer_refuses_ambiguous_metadata(metadata: str) -> None:
+    with pytest.raises(ValueError, match="duplicate|marked default"):
+        dataset_card.configure_viewer(f"---\n{metadata}\n---\n# Card")
 
 
 def test_render_requires_expected_anchors() -> None:

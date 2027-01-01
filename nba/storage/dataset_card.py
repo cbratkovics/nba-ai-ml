@@ -1,12 +1,11 @@
 """Render the generated parts of the Hugging Face dataset card.
 
 The card (README.md in the dataset repo; canonical copy committed as docs/DATASET_CARD.md)
-is prose maintained by hand around a few generated lines: the rows of the season table,
-the "did not play" bullet, the missing-games bullet and the excluded-games bullet under
-Known limitations, the file-layout line under Files, and the two provenance bullets
-(historical backfill, daily updates) which come from `nba.config.source_lines()` so the
-card can never name a source the code does not use. Everything else is left exactly as
-it was.
+is prose maintained by hand around a few generated lines: the viewer's default split,
+the rows of the season table, the "did not play" bullet, the missing-games bullet and
+the excluded-games bullet under Known limitations, the file-layout line under Files,
+and the two provenance bullets (historical backfill, daily updates) which come from
+`nba.config.source_lines()` so the card can never name a source the code does not use.
 
 Usage:
     python -m nba.storage.dataset_card [--card docs/DATASET_CARD.md | --from-hub]
@@ -22,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from nba import config
 from nba.storage import local
@@ -84,6 +84,50 @@ def dnp_line(summary: pd.DataFrame) -> str:
 
 def files_line() -> str:
     return f"`{config.HF_DATASET_PREFIX}/{local.FILE_PREFIX}YYYY-YY.parquet`, one per season."
+
+
+def configure_viewer(card: str) -> str:
+    """Limit the default Hub preview to game logs, even on cards fetched by daily ingest."""
+    front = re.match(r"\A---\n(.*?)^---$", card, re.MULTILINE | re.DOTALL)
+    if not front:
+        raise ValueError("dataset card needs YAML front matter")
+    raw = front[1]
+    # Locate only the configs block. Re-serializing all metadata would strip hand-written
+    # comments and quoting. Inspect the keys before safe_load can silently hide duplicates.
+    root = yaml.compose(raw, Loader=yaml.SafeLoader)
+    if not isinstance(root, yaml.MappingNode) or root.flow_style:
+        raise ValueError("expected a YAML mapping in dataset card front matter")
+    blocks = [(key, value) for key, value in root.value if key.value == "configs"]
+    if len(blocks) > 1:
+        raise ValueError("duplicate configs in dataset card")
+    configs = yaml.safe_load(raw).get("configs", [])
+    if not isinstance(configs, list) or not all(isinstance(item, dict) for item in configs):
+        raise ValueError("dataset card configs must be a list of mappings")
+    names = [item.get("config_name") for item in configs]
+    if not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
+        raise ValueError("missing or duplicate config_name in dataset card")
+    if any(item.get("default") and item["config_name"] != "default" for item in configs):
+        raise ValueError("another dataset card config is marked default")
+
+    path = f"{config.HF_DATASET_PREFIX}/{local.FILE_PREFIX}*.parquet"
+    data_files = [{"split": "train", "path": path}]
+    if "default" in names:
+        default = configs[names.index("default")]
+        if default.get("data_dir"):
+            raise ValueError("default dataset card config uses a relative data_dir")
+        if default.get("data_files") == data_files:
+            return card
+        default["data_files"] = data_files
+    else:
+        configs.insert(0, {"config_name": "default", "data_files": data_files})
+
+    block = yaml.safe_dump({"configs": configs}, sort_keys=False)
+    if blocks:
+        key, value = blocks[0]
+        raw = raw[: key.start_mark.index] + block + raw[value.end_mark.index :].lstrip("\n")
+    else:
+        raw += block
+    return card[: front.start(1)] + raw + card[front.end(1) :]
 
 
 def provenance_lines() -> list[str]:
@@ -175,7 +219,7 @@ def render_dataset_card(
         else:
             dnp_at = next(i for i, ln in enumerate(lines) if DNP_LINE.match(ln))
             lines.insert(dnp_at + 1, bullet)
-    return "\n".join(lines)
+    return configure_viewer("\n".join(lines))
 
 
 def season_summary_from_parquet(data_dir: Path) -> pd.DataFrame:
