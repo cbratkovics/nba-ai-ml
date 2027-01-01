@@ -13,7 +13,7 @@ from nba import config
 from nba.predict import residuals
 
 # Keep within the incremental silver lookback (tested against dbt_project.yml).
-LOOKBACK = 14
+LOOKBACK = config.SCORING_LOOKBACK_DAYS
 KEY = ["game_id", "player_id", "model_revision"]
 
 

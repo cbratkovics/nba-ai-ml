@@ -107,7 +107,7 @@ cohort in the table above.
 ## Data sources
 
 - **Historical backfill:** Eoin Moore, *Historical NBA Data and Player Box Scores*, Kaggle (`eoinamoore/historical-nba-data-and-player-box-scores`), version 515, CC0 1.0. Only `PlayerStatistics.csv` and `TeamHistories.csv` are used; rows carry `source = kaggle_v515`.
-- **Daily updates:** the same Kaggle dataset, re-downloaded by the nightly GitHub Actions job. Rows within 7 days of the newest stored game are reconciled against the stored rows; new or changed rows carry `source = kaggle_daily`. There is no live collection from NBA.com: stats.nba.com is not reachable from GitHub Actions runners.
+- **Daily updates:** the nightly GitHub Actions job downloads the same Kaggle dataset. It checks the latest 7 days of stored games and extends the scan to cover archived forecasts in the previous 14 calendar days. New and changed rows carry `source = kaggle_daily`. The job has no live NBA.com feed.
 
 Both are derived from NBA.com box scores. NBA data is used here for non-commercial
 personal study only.

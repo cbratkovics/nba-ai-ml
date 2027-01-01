@@ -1,6 +1,6 @@
 ---
 license: cc0-1.0
-pretty_name: NBA Player Game Logs (2021-22 to 2025-26)
+pretty_name: NBA Player Game Logs (2021-22 to 2026-27)
 task_categories:
   - tabular-regression
 tags:
@@ -19,14 +19,14 @@ configs:
 
 # NBA Player Game Logs
 
-One row per player per regular-season game, 2021-22 through 2025-26, in a
+One row per player per regular-season game, 2021-22 through 2026-27, in a
 canonical schema used by [cbratkovics/nba-ai-ml](https://github.com/cbratkovics/nba-ai-ml)
 for point-in-time feature engineering and batch prediction of points, rebounds, and assists.
 
 ## Provenance
 
 - **Historical backfill:** Eoin Moore, *Historical NBA Data and Player Box Scores*, Kaggle (`eoinamoore/historical-nba-data-and-player-box-scores`), version 515, CC0 1.0. Only `PlayerStatistics.csv` and `TeamHistories.csv` are used; rows carry `source = kaggle_v515`.
-- **Daily updates:** the same Kaggle dataset, re-downloaded by the nightly GitHub Actions job. Rows within 7 days of the newest stored game are reconciled against the stored rows; new or changed rows carry `source = kaggle_daily`. There is no live collection from NBA.com: stats.nba.com is not reachable from GitHub Actions runners.
+- **Daily updates:** the nightly GitHub Actions job downloads the same Kaggle dataset. It checks the latest 7 days of stored games and extends the scan to cover archived forecasts in the previous 14 calendar days. New and changed rows carry `source = kaggle_daily`. The job has no live NBA.com feed.
 - The `source` column records which pipeline produced each row.
 
 Both sources are derived from NBA.com. This dataset is published for
@@ -51,6 +51,7 @@ One row per `(player_id, game_id)`. Columns: `game_id`, `game_date`, `season`,
 | 2023-24 | 26,095 | 1,230 | 2023-10-24 | 2024-04-14 |
 | 2024-25 | 26,158 | 1,223 | 2024-10-22 | 2025-04-13 |
 | 2025-26 | 26,648 | 1,230 | 2025-10-21 | 2026-04-12 |
+| 2026-27 | 11,040 | 501 | 2026-10-20 | 2026-12-31 |
 
 ## Known limitations
 

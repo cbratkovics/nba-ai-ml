@@ -196,3 +196,43 @@ def test_render_replaces_existing_provenance_bullets() -> None:
     assert "old text" not in out and "nba_api" not in out
     assert out.count("**Historical backfill:**") == 1 and out.count("**Daily updates:**") == 1
     assert dataset_card.render_dataset_card(out, _summary()) == out
+
+
+def test_season_range_tracks_files_and_preserves_custom_prose():
+    card = PLACEHOLDER_CARD.replace(
+        "One row per player per regular-season game.",
+        "One row per player per regular-season game, 2021-22 through 2025-26, in a canonical schema.",
+    )
+    summary = _summary().rename(index={"2025-26": "2026-27"}).iloc[::-1]
+    out = dataset_card.render_dataset_card(card, summary, update_dnp=False)
+    assert "pretty_name: NBA Player Game Logs (2021-22 to 2026-27)" in out
+    assert "2021-22 through 2026-27, in a canonical schema." in out
+    assert dataset_card.render_dataset_card(out, summary, update_dnp=False) == out
+    custom = card.replace("NBA Player Game Logs", "Custom title")
+    assert "pretty_name: Custom title (2021-22 to 2025-26)" in dataset_card.render_dataset_card(
+        custom, summary
+    )
+
+
+def test_refresh_card_uses_one_pinned_source_and_skips_unchanged(tmp_path, monkeypatch):
+    from nba.storage import hf
+
+    remote = {"card": PLACEHOLDER_CARD}
+    writes = []
+
+    def fetch(*, revision):
+        assert revision == "loaded"
+        return remote["card"]
+
+    def save(path, *, parent_commit):
+        writes.append(parent_commit)
+        remote["card"] = path.read_text()
+        return "published"
+
+    monkeypatch.setattr(hf, "pull_dataset", lambda dest: "loaded")
+    monkeypatch.setattr(hf, "fetch_dataset_card", fetch)
+    monkeypatch.setattr(hf, "push_dataset_card", save)
+    monkeypatch.setattr(dataset_card, "season_summary_from_parquet", lambda dest: _summary())
+    args = ["--from-hub", "--push", "--out", str(tmp_path / "rendered.md")]
+    assert dataset_card.main(args) == dataset_card.main(args) == 0
+    assert writes == ["loaded"]

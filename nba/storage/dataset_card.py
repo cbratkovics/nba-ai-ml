@@ -2,7 +2,7 @@
 
 The card (README.md in the dataset repo; canonical copy committed as docs/DATASET_CARD.md)
 is prose maintained by hand around a few generated lines: the viewer's default split,
-the rows of the season table, the "did not play" bullet, the missing-games bullet and
+the season range and table, the "did not play" and missing-games bullets and
 the excluded-games bullet under Known limitations, the file-layout line under Files,
 and the two provenance bullets (historical backfill, daily updates) which come from
 `nba.config.source_lines()` so the card can never name a source the code does not use.
@@ -178,6 +178,21 @@ def render_dataset_card(
 ) -> str:
     """Return `card` with the season table, DNP bullet, excluded-games bullet, files line,
     and (when given) the missing-games bullet filled in."""
+    if summary.empty or not summary.index.is_unique:
+        raise ValueError("Expected one row per season and a nonempty summary")
+    first, last = summary.index.min(), summary.index.max()
+    # Only touch the standard coverage phrases. Leave custom titles and prose intact.
+    season = r"20\d{2}-\d{2}"
+    card = re.sub(
+        rf"(?m)^pretty_name: NBA Player Game Logs \({season} to {season}\)$",
+        f"pretty_name: NBA Player Game Logs ({first} to {last})",
+        card,
+    )
+    card = re.sub(
+        rf"(?m)^One row per player per regular-season game, {season} through {season},",
+        f"One row per player per regular-season game, {first} through {last},",
+        card,
+    )
     lines = card.split("\n")
     try:
         header = next(i for i, ln in enumerate(lines) if ln.strip().startswith("| Season |"))
@@ -249,16 +264,26 @@ def main(argv: list[str] | None = None) -> int:
     from nba.ingest import kaggle_dump
     from nba.storage import hf
 
-    base = hf.fetch_dataset_card() if args.from_hub else args.card.read_text()
-    summary = season_summary_from_parquet(args.data_dir)
+    revision = None
+    if args.push and args.from_hub:
+        # Pull into a fresh directory so a local edit cannot be published as source coverage.
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            revision = hf.pull_dataset(Path(tmp))
+            base = hf.fetch_dataset_card(revision=revision)
+            summary = season_summary_from_parquet(Path(tmp))
+    else:
+        base = hf.fetch_dataset_card() if args.from_hub else args.card.read_text()
+        summary = season_summary_from_parquet(args.data_dir)
     text = render_dataset_card(
         base, summary, missing_games=kaggle_dump.KNOWN_MISSING_GAMES, update_dnp=False
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text)
     print(f"CARD dataset: wrote {args.out}")
-    if args.push:
-        sha = hf.push_dataset_card(args.out)
+    if args.push and (not args.from_hub or base != text):
+        sha = hf.push_dataset_card(args.out, parent_commit=revision)
         print(f"CARD dataset: pushed README.md to {config.HF_DATASET_REPO} at {sha}")
     return 0
 
