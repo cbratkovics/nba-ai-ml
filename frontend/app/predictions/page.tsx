@@ -1,5 +1,6 @@
 import { reconcileRolling } from '@/lib/consistency'
 import { ProductAge } from '@/components/PublicationStatus'
+import SlateAnalysis from '@/components/SlateAnalysis'
 import SlateTable from '@/components/SlateTable'
 import Link from 'next/link'
 import {
@@ -13,7 +14,7 @@ import {
   modelIdentity,
 } from '@/lib/data'
 
-export const revalidate = 3600
+export const revalidate = 300
 
 export default async function PredictionsPage() {
   const [latest, rolling, daily] = await Promise.all([
@@ -27,7 +28,12 @@ export default async function PredictionsPage() {
 
   return (
     <div className="space-y-8">
-      <section className="glass-card p-8">
+      <div className="flex flex-wrap gap-4 text-sm text-secondary">
+        <a href="#results" className="underline">Predicted vs actual</a>
+        <Link href="/compare" className="underline">Compare fantasy players</Link>
+        <Link href="/legs" className="underline">Evaluate parlay legs</Link>
+      </div>
+      <section className="glass-card p-4 sm:p-8">
         <h1 className="text-2xl font-bold text-text-primary">Latest published slate</h1>
         {slate && <ProductAge day={slate.date} generated={slate.generated_at} />}
         {slate ? (
@@ -39,9 +45,10 @@ export default async function PredictionsPage() {
               Predictions are the model&apos;s expected points, rebounds, and assists for players who
               appeared in their team&apos;s last ten games.
             </p>
-            <div className="mt-6">
-              <SlateTable rows={slate.predictions} />
-            </div>
+            <details className="mt-5">
+              <summary className="cursor-pointer font-semibold text-secondary">View all {slate.n_players} player projections</summary>
+              <div className="mt-4"><SlateTable rows={slate.predictions} /></div>
+            </details>
           </>
         ) : (
           <div className="mt-4 space-y-2 text-text-secondary">
@@ -64,7 +71,8 @@ export default async function PredictionsPage() {
         )}
       </section>
 
-      <section className="glass-card p-8">
+      <SlateAnalysis mode="results" through={lastLine?.date} scored={coverage?.scored} mae={lastLine?.rolling_30d.mae.pts} />
+      <section className="glass-card p-4 sm:p-8">
         <h2 className="text-xl font-semibold text-text-primary">Recent accuracy</h2>
         {coverage && lastLine ? (
           <>

@@ -3,7 +3,7 @@
  *
  * Files are fetched server-side from the public Hugging Face repos (the `resolve`
  * endpoint redirects to a CDN and only allows browser CORS from huggingface.co) with
- * ISR revalidation of one hour. There is no API server. A 404 returns null. It cannot establish whether games were scheduled.
+ * five-minute revalidation for the slate and scorecard, one hour otherwise. There is no API server. A 404 returns null. It cannot establish whether games were scheduled.
  */
 
 import allRowsBaseline from './all_rows_baseline.json'
@@ -707,7 +707,8 @@ export interface Fetched<T> {
 }
 
 async function fetchText(url: string): Promise<{ text: string | null; status: number }> {
-  const res = await fetch(url, { next: { revalidate: REVALIDATE_SECONDS } })
+  const fast = [DATASET_PATHS.latest, DATASET_PATHS.rolling].some(path => url === DATASET_BASE + '/' + path)
+  const res = await fetch(url, { next: { revalidate: fast ? 300 : REVALIDATE_SECONDS } })
   if (res.status === 404) return { text: null, status: 404 }
   if (!res.ok) throw new Error(`fetch ${url} failed with ${res.status}`)
   return { text: await res.text(), status: res.status }

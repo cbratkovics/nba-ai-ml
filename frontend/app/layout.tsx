@@ -14,6 +14,8 @@ export const metadata = {
 const NAV = [
   { href: '/', label: 'Overview' },
   { href: '/predictions', label: 'Predictions' },
+  { href: '/compare', label: 'Fantasy' },
+  { href: '/legs', label: 'Parlay legs' },
   { href: '/replay', label: 'Replay' },
   { href: '/decisions', label: 'Decisions' },
   { href: '/ledger', label: 'Ledger' },

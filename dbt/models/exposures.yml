@@ -35,11 +35,44 @@ exposures:
     description: >
       Tonight's slate from predictions/latest.json (the same rows the predictions parquet
       files hold) and the rolling MAE from predictions/rolling_metrics.json, both written by the
-      nightly job; shows the last replayed date until the season starts. Not pointed at gold:
-      mart_daily_metrics has no nightly rows before the first in-season run.
+      nightly job. The results explorer reads the reconciled 30-day player history.
     depends_on:
+      - ref('fct_prediction')
+      - ref('fct_player_game')
       - source('warehouse_files', 'predictions')
       - source('warehouse_files', 'residuals')
+    owner:
+      name: Christopher Bratkovics
+      email: cbratkovics@gmail.com
+
+  - name: site_fantasy
+    label: "Site: /compare"
+    type: dashboard
+    maturity: low
+    url: https://nba-ai-ml.vercel.app/compare
+    description: >
+      Pregame comparisons, availability and minutes sensitivity with walk-forward
+      testing of original same-date nightly forecasts in the public slate analysis.
+    depends_on:
+      - ref('fct_prediction')
+      - ref('fct_player_game')
+      - source('warehouse_files', 'predictions')
+    owner:
+      name: Christopher Bratkovics
+      email: cbratkovics@gmail.com
+
+  - name: site_legs
+    label: "Site: /legs"
+    type: dashboard
+    maturity: low
+    url: https://nba-ai-ml.vercel.app/legs
+    description: >
+      Experimental replay-based marginal probabilities, same-game scenarios and
+      aggregate prospective validation. The page reads only public derived data.
+    depends_on:
+      - ref('fct_prediction')
+      - ref('fct_player_game')
+      - source('warehouse_files', 'predictions')
     owner:
       name: Christopher Bratkovics
       email: cbratkovics@gmail.com

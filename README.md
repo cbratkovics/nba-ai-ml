@@ -9,6 +9,10 @@ A frozen LightGBM model predicts NBA points, rebounds and assists from prior gam
 
 [Publication status](https://nba-ai-ml.vercel.app/#publication) · [Incident history](docs/PUBLICATION.md) · [dbt docs](https://cbratkovics.github.io/nba-ai-ml/) · [Live site](https://nba-ai-ml.vercel.app) · [Evaluation](https://nba-ai-ml.vercel.app/ledger)
 
+[Compare fantasy players](https://nba-ai-ml.vercel.app/compare) · [Check predicted vs actual](https://nba-ai-ml.vercel.app/predictions#results) · [Evaluate parlay legs](https://nba-ai-ml.vercel.app/legs) · [Methods and limitations](docs/slate-analysis.md)
+
+The fantasy tool tests scoring weights, possible minutes changes and the cost of a missed game. The prop tool separates hypothetical scenarios from a forward test against captured points lines. Neither tool has live injury information. No demonstrated parlay edge or profitability is assumed.
+
 ```mermaid
 flowchart LR
     S["Sources<br/>HF dataset files · committed reports · private lines"] --> B["Bronze<br/>16 typed copies"]
@@ -16,7 +20,7 @@ flowchart LR
     V --> I["Intermediate<br/>23 features in SQL and ledger quarantine"]
     M["Python feature module<br/>asof_v1, the one that serves"] -.parity proof.- I
     V --> G["Gold<br/>19 contracted marts"]
-    G --> E["Exposures<br/>6 site pages · agent · HF gold/ export · analyses · private ledger view"]
+    G --> E["Exposures<br/>8 site pages · agent · HF gold/ export · analyses · private ledger view"]
 ```
 
 **What it found.** LightGBM had lower mean absolute error than the last-10 mean on the restricted 2025-26 holdout. The last-10 mean won on all three targets across the broader replay. Actual minutes are unknown before tip-off, so the restricted result alone cannot justify a pregame choice.
@@ -40,7 +44,7 @@ Every claim above, with its artifact keys and decision records ([docs/DECISIONS.
 
 ### Contracts
 
-Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->43 models (16 bronze, 6 silver, 2 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 94 data tests (16 singular, 78 generic), 1 unit test, 15 sources, 11 exposures, 922 documented columns<!-- /dbt-counts -->. Every pull request rebuilds the full warehouse in a fresh local DuckDB so timestamp checks see current files. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
+Enforced on every gold model and on `slv_game_logs`, the one silver table every mart and the feature parity proof read; the other silver tables are incremental and keep their contracts as tests (ADR-0025). `dbt build`: <!-- dbt-counts -->43 models (16 bronze, 6 silver, 2 intermediate, 19 gold; 3 incremental, 20 with enforced contracts), 4 seeds, 1 snapshot, 94 data tests (16 singular, 78 generic), 1 unit test, 15 sources, 13 exposures, 922 documented columns<!-- /dbt-counts -->. Every pull request rebuilds the full warehouse in a fresh local DuckDB so timestamp checks see current files. A separate weekly workflow targets MotherDuck with a local DuckDB fallback. Main publishes the dbt documentation to GitHub Pages.
 
 ### Reconciliation to committed artifacts
 

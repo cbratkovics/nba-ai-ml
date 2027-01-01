@@ -1,0 +1,35 @@
+name: Refresh slate analysis
+
+# Bootstrap a new analysis version or retry after an interrupted delivery.
+# Ordinary refreshes follow successful gold publication in nightly and warehouse.
+on:
+  push:
+    branches: [main]
+    paths:
+      - nba/decisions/slate_lab.py
+      - nba/decisions/lab_evaluation.py
+      - nba/decisions/publish_lab.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warehouse
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install --quiet -c constraints.txt .
+      - name: Validate scorecards and publish analysis
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python -m nba.decisions.publish_lab --push
