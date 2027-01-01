@@ -46,6 +46,8 @@ def reconcile(root: Path, days: list[date]) -> None:
     fields = [
         *keys,
         "dataset_revision",
+        "prediction_generated_at",
+        "tip_off_utc",
         "box_score_game_id",
         "has_actual",
         "in_metrics_population",
@@ -63,6 +65,19 @@ def reconcile(root: Path, days: list[date]) -> None:
             or rows.duplicated(keys).any()
         ):
             raise ValueError(f"Invalid residuals for {day}")
+        # Gold stores timezone-naive UTC. Compare both clocks to the original forecast
+        # at DuckDB TIMESTAMP precision, independent of the runner's timezone.
+        slate = pd.read_parquet(
+            root / config.PREDICTIONS_DIR / f"{day}.parquet",
+            columns=[*keys, "generated_at", "tip_off_utc"],
+        ).rename(columns={"generated_at": "prediction_generated_at"})
+        for clock in ("prediction_generated_at", "tip_off_utc"):
+            slate[clock] = (
+                pd.to_datetime(slate[clock], utc=True).dt.tz_localize(None).dt.as_unit("us")
+            )
+        rows = rows.drop(columns=["tip_off_utc"]).merge(slate, on=keys, how="left", validate="1:1")
+        if rows["prediction_generated_at"].isna().any() or len(slate) != len(rows):
+            raise ValueError(f"Missing or mismatched forecast timestamps for {day}")
         rows["box_score_game_id"] = rows["resolved_game_id"].fillna(rows["game_id"])
         rows["baseline_defined"] = rows[list(baselines.values())].notna().all(axis=1)
         fact = facts[facts["game_date"] == day]
