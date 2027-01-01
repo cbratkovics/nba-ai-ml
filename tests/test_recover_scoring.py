@@ -94,3 +94,88 @@ def test_publish_scoped_and_pinned_to_parent(tmp_path, archive, monkeypatch):
         f"residuals/{day}.parquet",
         "gold/_export_manifest.json",
     }
+
+
+@pytest.fixture
+def missing_pair(tmp_path, archive):
+    """An original pre-tip slate whose score and metrics were never published."""
+    day, request = archive
+    pred, _, scored, _ = verify_scoring.inputs(day)
+    path = tmp_path / pred
+    slate = pd.read_parquet(path)
+    counts = slate.groupby("game_id").size().to_dict()
+    # Include one forecast without an appearance in an otherwise ingested game.
+    slate = pd.concat([slate, slate.iloc[:1].assign(player_id=999999)], ignore_index=True)
+    slate["generated_at"] = f"{day}T18:00:00Z"
+    slate["tip_off_utc"] = pd.Timestamp(f"{day}T23:00:00Z")
+    slate.to_parquet(path, index=False)
+    request[day].update(
+        forecast_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        initial_matches_by_game=counts,
+    )
+    (tmp_path / scored).unlink()
+    metrics = tmp_path / recovery.METRICS
+    metrics.write_text("".join(metrics.read_text().splitlines(keepends=True)[1:]))
+    return day, request
+
+
+def test_restores_missing_pair_and_preserves_original_on_retry(tmp_path, missing_pair):
+    day, request = missing_pair
+    pred, _, scored, _ = verify_scoring.inputs(day)
+    original = (tmp_path / pred).read_bytes()
+    metrics = tmp_path / recovery.METRICS
+    recovery.rescore(tmp_path, request)
+    first = metrics.read_bytes()
+    rows = list(map(json.loads, metrics.read_text().splitlines()))
+    n = request[day]["min_scored"]
+    assert [row["rolling_30d"]["n"] for row in rows] == [n, n, 0]
+    assert [row["rolling_30d"]["days"] for row in rows] == [1, 2, 2]
+    assert rows[0]["date"] == str(day)
+    assert rows[0]["n_missing_player_did_not_play"] == 1
+    scores = pd.read_parquet(tmp_path / scored)
+    assert len(scores) == n + 1
+    assert scores.loc[~scores.has_actual, "actual_pts"].isna().all()
+    recovery.rescore(tmp_path, request)
+    assert metrics.read_bytes() == first
+    assert (tmp_path / pred).read_bytes() == original
+    pd.testing.assert_frame_equal(pd.read_parquet(tmp_path / scored), scores)
+
+
+@pytest.mark.parametrize("problem", ["unreviewed", "late", "no_tip", "wrong_game", "shortfall"])
+def test_rejects_unsafe_first_score_without_writing(tmp_path, missing_pair, problem):
+    day, request = missing_pair
+    pred, _, scored, _ = verify_scoring.inputs(day)
+    path = tmp_path / pred
+    metrics = tmp_path / recovery.METRICS
+    before = metrics.read_bytes()
+    if problem == "unreviewed":
+        del request[day]["initial_matches_by_game"]
+    elif problem in ("late", "no_tip"):
+        slate = pd.read_parquet(path)
+        slate.loc[0, "tip_off_utc"] = (
+            pd.Timestamp(f"{day}T18:00:00Z") if problem == "late" else pd.NaT
+        )
+        slate.to_parquet(path, index=False)
+        request[day]["forecast_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    elif problem == "wrong_game":
+        counts = request[day]["initial_matches_by_game"]
+        counts["other"] = counts.pop(next(iter(counts)))
+    else:
+        request[day]["min_scored"] += 1
+    with pytest.raises(ValueError, match="not approved|timestamp|matches"):
+        recovery.rescore(tmp_path, request)
+    assert not (tmp_path / scored).exists()
+    assert metrics.read_bytes() == before
+
+
+@pytest.mark.parametrize("missing", ["metrics", "residuals"])
+def test_does_not_recreate_a_partial_publication(tmp_path, archive, missing):
+    day, request = archive
+    request[day]["initial_matches_by_game"] = {"example": 1}
+    if missing == "metrics":
+        path = tmp_path / recovery.METRICS
+        path.write_text("".join(path.read_text().splitlines(keepends=True)[1:]))
+    else:
+        (tmp_path / verify_scoring.inputs(day)[2]).unlink()
+    with pytest.raises(ValueError, match="Missing or duplicate"):
+        recovery.rescore(tmp_path, request)

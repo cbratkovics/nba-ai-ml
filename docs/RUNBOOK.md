@@ -194,18 +194,29 @@ This command does not regenerate predictions, publish data or dispatch a run.
 
 ## Recover scores from archived forecasts
 
-The December 2026 request in `ops/scoring/2026-12.yml` pins the five reviewed forecast
+The December 2026 request in `ops/scoring/2026-12.yml` pins the six reviewed forecast
 files by SHA-256. The minimum counts allow a late box score for December 23. An absent
 game stays unscored. Never use a historical nightly dispatch for this operation.
 
-The merge introducing this request triggers **Warehouse full refresh** on main.
+If a date has neither residuals nor daily metrics, first verify the published
+forecast against its original pre-tip revision. Record the reviewed match count
+for each game in `initial_matches_by_game`. Recovery checks those counts and
+timestamps before creating both outputs. A partial publication still blocks the
+run. On retry, the existing scores receive the same checks as any other date.
+
+The December 8 [original forecast](https://huggingface.co/datasets/cbratkovics/nba-game-logs/commit/afb94e53075dd7e8f1a1c9f3b282a334582ae854)
+was published before tip-off but after the morning line capture. The 41 matched
+forecasts count toward player-stat evaluation. The 31 late line pairings remain
+ineligible for the [paper ledger](PUBLICATION.md#december-2026--capture-ordering-and-recovery).
+
+A merge changing this request triggers **Warehouse full refresh** on main.
 For another check, select **Run workflow**, enable **recover_december**, select
 `local` and disable **publish**. To publish a later correction, select
 `motherduck` and enable **publish**. Weekly runs leave archived scores alone.
 
 The job stages missing scores and updates affected 30-day windows, then rebuilds
 all dbt models. It checks the staged scores, nightly facts and daily MAEs before
-committing the five residual files, rolling metrics, dataset card and public gold
+committing the reviewed residual files, rolling metrics, dataset card and public gold
 exports together. If the Hub revision changes, restart from a fresh load. Check
 the output commit with `nba.predict.verify_scoring` for each date. An
 `awaiting_actuals` status can persist while a game is absent upstream.

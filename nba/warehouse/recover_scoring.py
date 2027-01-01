@@ -5,6 +5,7 @@ import hashlib
 import json
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 import yaml
@@ -19,49 +20,89 @@ from nba.warehouse.reconcile_scoring import reconcile
 METRICS = config.PREDICTIONS_DIR / residuals.ROLLING_FILE
 
 
+def _validate_initial_slate(day: date, slate: pd.DataFrame) -> None:
+    """A missing score can only be created for an intact, pre-tip archive."""
+    keys = ["game_id", "player_id"]
+    if (
+        slate.empty
+        or set(slate["date"].astype(str)) != {str(day)}
+        or slate[keys].isna().any().any()
+        or slate.duplicated(keys).any()
+    ):
+        raise ValueError(f"Invalid archived slate for {day}")
+    generated = pd.to_datetime(slate["generated_at"], utc=True)
+    tip = pd.to_datetime(slate["tip_off_utc"], utc=True)
+    if not (generated < tip).all():
+        raise ValueError(f"Missing or late forecast timestamp for {day}")
+
+
+def _previous_matches(old: pd.DataFrame, current: pd.DataFrame) -> int:
+    # Never lose or silently revise a previously scored row.
+    keys = ["game_id", "player_id", "model_revision"]
+    before = old.set_index(keys).sort_index()
+    after = current.set_index(keys).sort_index()
+    if not before.index.is_unique or not after.index.is_unique:
+        raise ValueError("Duplicate forecast keys")
+    pd.testing.assert_index_equal(before.index, after.index)
+    known = before["has_actual"]
+    pd.testing.assert_frame_equal(before[known], after[known], check_exact=True, check_dtype=False)
+    return int(known.sum())
+
+
 def rescore(root: Path, request: dict[date, dict]) -> None:
-    """Restore missing matches only. Recompute later rolling windows without rescoring them."""
+    """Fill reviewed gaps, then update every affected rolling window in date order."""
     rdir = root / config.RESIDUALS_DIR
     path = root / METRICS
     lines = [json.loads(s) for s in path.read_text().splitlines() if s.strip()]
     by_day = {date.fromisoformat(row["date"]): row for row in lines}
-    archived = {date.fromisoformat(p.stem) for p in rdir.glob("*.parquet")}
-    if len(by_day) != len(lines) or set(by_day) != archived or not request.keys() <= archived:
+    archived = {date.fromisoformat(p.stem): p for p in rdir.glob("*.parquet")}
+    if len(by_day) != len(lines) or by_day.keys() != archived.keys():
         raise ValueError("Missing or duplicate daily metrics or residuals")
-    for day, check in sorted(request.items()):
-        pred, logs, scored, _ = verify_scoring.inputs(day)
-        if hashlib.sha256((root / pred).read_bytes()).hexdigest() != check["forecast_sha256"]:
-            raise ValueError(f"Archived forecast changed for {day}")
-        slate = pd.read_parquet(root / pred)
-        old = pd.read_parquet(root / scored)
-        result = residuals.compute(day, slate, pd.read_parquet(root / logs), rdir)
-        current = result.residuals
-        # This recovery may fill gaps but cannot silently revise previously scored games.
-        keys = ["game_id", "player_id", "model_revision"]
-        before = old.set_index(keys).sort_index()
-        after = current.set_index(keys).sort_index()
-        if not before.index.is_unique or not after.index.is_unique:
-            raise ValueError(f"Duplicate forecast keys for {day}")
-        pd.testing.assert_index_equal(before.index, after.index)
-        known = before["has_actual"]
-        pd.testing.assert_frame_equal(
-            before[known], after[known], check_exact=True, check_dtype=False
-        )
-        line = result.line
-        if line["n_with_actuals"] < check["min_scored"]:
-            raise ValueError(f"Fewer matches than reviewed for {day}")
-        added = line["n_with_actuals"] - int(known.sum())
-        print(f"{result.message}, newly scored={added}")
-        if not added:
-            line["generated_at"] = by_day[day]["generated_at"]
-        by_day[day] = line
 
-    for day, row in by_day.items():
-        if day not in request and any(
-            0 < (day - start).days < residuals.ROLLING_WINDOW_DAYS for start in request
-        ):
-            row["rolling_30d"] = residuals.rolling_mae(rdir, day)
-    path.write_text("".join(json.dumps(by_day[d], allow_nan=False) + "\n" for d in sorted(by_day)))
+    # Score into scratch first. A failed review must leave the loaded archive intact.
+    with TemporaryDirectory(dir=root) as tmp:
+        work = Path(tmp)
+        for day, existing in archived.items():
+            if day not in request:
+                (work / existing.name).symlink_to(existing.resolve())
+        for day, check in sorted(request.items()):
+            pred, logs, _, _ = verify_scoring.inputs(day)
+            if hashlib.sha256((root / pred).read_bytes()).hexdigest() != check["forecast_sha256"]:
+                raise ValueError(f"Archived forecast changed for {day}")
+            slate = pd.read_parquet(root / pred)
+            initial = day not in archived
+            if initial:
+                if not check.get("initial_matches_by_game"):
+                    raise ValueError(f"Missing scoring publication not approved for {day}")
+                _validate_initial_slate(day, slate)
+
+            result = residuals.compute(day, slate, pd.read_parquet(root / logs), work)
+            current, line = result.residuals, result.line
+            if initial:
+                counts = current.groupby("game_id")["has_actual"].sum().to_dict()
+                if counts != check["initial_matches_by_game"] or not all(counts.values()):
+                    raise ValueError(f"Box score matches disagree with review for {day}")
+                previous = 0
+            else:
+                previous = _previous_matches(pd.read_parquet(archived[day]), current)
+            if line["n_with_actuals"] < check["min_scored"]:
+                raise ValueError(f"Fewer matches than reviewed for {day}")
+            added = line["n_with_actuals"] - previous
+            print(f"{result.message}, newly scored={added}")
+            if not initial and not added:
+                line["generated_at"] = by_day[day]["generated_at"]
+            by_day[day] = line
+
+        for day, row in by_day.items():
+            if day not in request and any(
+                0 < (day - start).days < residuals.ROLLING_WINDOW_DAYS for start in request
+            ):
+                row["rolling_30d"] = residuals.rolling_mae(work, day)
+        updated = "".join(json.dumps(by_day[d], allow_nan=False) + "\n" for d in sorted(by_day))
+        for day in request:
+            name = f"{day}.parquet"
+            (work / name).replace(rdir / name)
+        path.write_text(updated)
 
 
 def stage(root: Path, revision: str, request: dict[date, dict]) -> None:

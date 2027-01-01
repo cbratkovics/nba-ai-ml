@@ -1,3 +1,12 @@
+# December 8 was published before both games at cbratkovics/nba-game-logs@afb94e53075dd7e8f1a1c9f3b282a334582ae854.
+# Both the daily metrics and residual file were absent. Only this date may create the pair.
+'2026-12-08':
+  forecast_sha256: 48e480d8a451799fbe5eb7bb40c30dc0dbc08345161291d2c1037ebb4091961b
+  min_scored: 41
+  initial_matches_by_game:
+    '0022601229': 18
+    '0022601230': 23
+
 # Archived forecasts checked at cbratkovics/nba-game-logs@9b59370d7be50cabdcaf8c77ed14455bdc61556b
 # Minimum matched player-games, allowing late box scores to arrive.
 '2026-12-10':
