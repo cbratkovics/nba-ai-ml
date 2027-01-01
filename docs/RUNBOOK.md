@@ -191,3 +191,21 @@ legitimately have no actual. Exit 2 means inputs, publication or actuals are
 still missing. A mismatch or read error fails the check. Use the product commit
 from the run to avoid comparing historical scores with later box-score revisions.
 This command does not regenerate predictions, publish data or dispatch a run.
+
+## Recover scores from archived forecasts
+
+The December 2026 request in `ops/scoring/2026-12.yml` pins the five reviewed forecast
+files by SHA-256. The minimum counts allow a late box score for December 23. An absent
+game stays unscored. Never use a historical nightly dispatch for this operation.
+
+The merge introducing this request triggers **Warehouse full refresh** on main.
+For another check, select **Run workflow**, enable **recover_december**, select
+`local` and disable **publish**. To publish a later correction, select
+`motherduck` and enable **publish**. Weekly runs leave archived scores alone.
+
+The job stages missing scores and updates affected 30-day windows, then rebuilds
+all dbt models. It checks the staged scores, nightly facts and daily MAEs before
+committing the five residual files, rolling metrics, dataset card and public gold
+exports together. If the Hub revision changes, restart from a fresh load. Check
+the output commit with `nba.predict.verify_scoring` for each date. An
+`awaiting_actuals` status can persist while a game is absent upstream.

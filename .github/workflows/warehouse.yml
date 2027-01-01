@@ -11,10 +11,18 @@ name: Warehouse full refresh
 # from dbt success (ADR-0022). Warnings open warehouse-warn issues (ADR-0026).
 
 on:
+  # One reviewed backfill on merge. Normal weekly runs do not rescore history.
+  push:
+    branches: [main]
+    paths: [ops/scoring/2026-12.yml]
   schedule:
     - cron: "0 6 * * 0"
   workflow_dispatch:
     inputs:
+      recover_december:
+        description: "Recheck the reviewed December 2026 forecasts against late box scores"
+        type: boolean
+        default: false
       target:
         description: "motherduck (needs MOTHERDUCK_TOKEN) or local"
         required: false
@@ -40,6 +48,8 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
       NBA_DUCKDB_PATH: .duckdb/nba.duckdb
+      RECOVER: ${{ github.event_name == 'push' || inputs.recover_december }}
+      REQUEST: ops/scoring/2026-12.yml
     steps:
       - uses: actions/checkout@v4
 
@@ -70,9 +80,16 @@ jobs:
           set -eo pipefail
           mkdir -p .duckdb
           python -m nba.warehouse.load --root data/warehouse
+          if [ "$RECOVER" = true ]; then
+            python -m nba.warehouse.recover_scoring stage "$REQUEST"
+          fi
           dbt build --project-dir dbt --profiles-dir dbt --full-refresh 2>&1 | tee dbt.log
           # Keep the build results intact for warning checks after run-operation.
           dbt run-operation export_gold --project-dir dbt --profiles-dir dbt --target-path target/export
+
+      - name: Reconcile the staged recovery on a non-publishing run
+        if: ${{ inputs.recover_december && !inputs.publish }}
+        run: python -m nba.warehouse.recover_scoring check "$REQUEST"
 
       - name: Open an issue for each test that warned (idempotent; ADR-0026)
         env:
@@ -94,8 +111,13 @@ jobs:
         # Scheduled runs always push. On a dispatch the `publish` input decides. (The earlier
         # `inputs.publish != false` was false on schedule events, where `inputs` is empty and
         # both sides coerce to 0, so no scheduled refresh ever pushed; ADR-0022.)
-        if: ${{ github.event_name == 'schedule' || inputs.publish }}
-        run: python -m nba.warehouse.publish --export-dir data/warehouse/export
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        run: |
+          if [ "$RECOVER" = true ]; then
+            python -m nba.warehouse.recover_scoring publish "$REQUEST"
+          else
+            python -m nba.warehouse.publish --export-dir data/warehouse/export
+          fi
 
       - name: Job summary
         if: always()
@@ -129,7 +151,7 @@ jobs:
           BUILD: ${{ steps.build.outcome }}
           GOLD: ${{ steps.gold.outcome }}
           WAREHOUSE_TARGET: ${{ steps.target.outputs.target }}
-          PUBLISH: "${{ github.event_name == 'schedule' || inputs.publish }}"
+          PUBLISH: "${{ github.event_name != 'workflow_dispatch' || inputs.publish }}"
         run: python scripts/publication_status.py
 
       - name: Keep delivery evidence

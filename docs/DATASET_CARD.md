@@ -10,6 +10,11 @@ tags:
   - time-series
 size_categories:
   - 100K<n<1M
+configs:
+- config_name: default
+  data_files:
+  - split: train
+    path: game_logs/game_logs_*.parquet
 ---
 
 # NBA Player Game Logs

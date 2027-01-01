@@ -1,0 +1,17 @@
+# Archived forecasts checked at cbratkovics/nba-game-logs@9b59370d7be50cabdcaf8c77ed14455bdc61556b
+# Minimum matched player-games, allowing late box scores to arrive.
+'2026-12-10':
+  forecast_sha256: 99d304fb06ac0bdba7f033c60e9131cde0fd3c03c66c50d68952f740ce93a337
+  min_scored: 282
+'2026-12-12':
+  forecast_sha256: 6bc0accc34bab6dfc3e7b9f2ec2474a0a3c2d61e770cd36b5f23b61693f0a0a5
+  min_scored: 176
+'2026-12-13':
+  forecast_sha256: 1e3bf39e56b1130d3544704f953be0a33233aaaa9a0093e09e09be67558cb8ab
+  min_scored: 124
+'2026-12-14':
+  forecast_sha256: bc356f909f718c7137b87108d18fa916d9bf1dcea533969c7367514e9cadb85e
+  min_scored: 235
+'2026-12-23':
+  forecast_sha256: bdacc0d3c542140f355012b7f04b8ecd87189e2b91a3afd44e370235ae16122e
+  min_scored: 314
