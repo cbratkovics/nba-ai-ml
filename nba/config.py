@@ -69,6 +69,7 @@ KAGGLE_DATASET_LICENSE: str = "CC0 1.0"
 KAGGLE_DAILY_SOURCE: str = "kaggle_daily"
 # The daily ingest re-reads rows from this many days before the newest stored game.
 DAILY_LOOKBACK_DAYS: int = 7
+SCORING_LOOKBACK_DAYS: int = 14
 DAILY_REPORT_PATH: Path = Path("data") / "daily_report.json"
 # Where the daily ingest puts the downloaded dump files (the slate reads the schedule here).
 DUMP_DIR: Path = Path("data") / "dump"
@@ -257,11 +258,11 @@ def source_lines() -> dict[str, str]:
         f"`source = {KAGGLE_SOURCE}`."
     )
     daily = (
-        "**Daily updates:** the same Kaggle dataset, re-downloaded by the nightly GitHub "
-        f"Actions job. Rows within {DAILY_LOOKBACK_DAYS} days of the newest stored game are "
-        "reconciled against the stored rows; new or changed rows carry "
-        f"`source = {KAGGLE_DAILY_SOURCE}`. There is no live collection from NBA.com: "
-        "stats.nba.com is not reachable from GitHub Actions runners."
+        "**Daily updates:** the nightly GitHub Actions job downloads the same Kaggle dataset. "
+        f"It checks the latest {DAILY_LOOKBACK_DAYS} days of stored games and extends the scan "
+        f"to cover archived forecasts in the previous {SCORING_LOOKBACK_DAYS} calendar days. "
+        f"New and changed rows carry `source = {KAGGLE_DAILY_SOURCE}`. "
+        "The job has no live NBA.com feed."
     )
     return {"backfill": backfill, "daily": daily}
 

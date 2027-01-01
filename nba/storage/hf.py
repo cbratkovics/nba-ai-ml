@@ -112,13 +112,18 @@ def push_dataset(
 
 
 def push_dataset_card(
-    card_path: Path, repo_id: str = config.HF_DATASET_REPO, message: str = "Update dataset card"
+    card_path: Path,
+    repo_id: str = config.HF_DATASET_REPO,
+    message: str = "Update dataset card",
+    *,
+    parent_commit: str | None = None,
 ) -> str:
     """Upload only README.md to the dataset repo. Returns the new commit sha."""
     api = _api(require_token=True)
     info = api.create_commit(
         repo_id=repo_id,
         repo_type="dataset",
+        parent_commit=parent_commit,
         operations=[
             CommitOperationAdd(path_in_repo=DATASET_CARD_FILE, path_or_fileobj=str(card_path))
         ],
@@ -166,9 +171,13 @@ def push_gold(
     return info.oid
 
 
-def fetch_dataset_card(repo_id: str = config.HF_DATASET_REPO) -> str:
+def fetch_dataset_card(
+    repo_id: str = config.HF_DATASET_REPO, *, revision: str | None = None
+) -> str:
     """Current README.md of the dataset repo."""
-    path = hf_hub_download(repo_id, DATASET_CARD_FILE, repo_type="dataset", token=config.hf_token())
+    path = hf_hub_download(
+        repo_id, DATASET_CARD_FILE, repo_type="dataset", revision=revision, token=config.hf_token()
+    )
     return Path(path).read_text()
 
 
