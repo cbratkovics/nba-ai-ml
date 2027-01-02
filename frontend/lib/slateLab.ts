@@ -37,12 +37,28 @@ export type Reliability = {
   n: number; brier: number | null; reference: number | null
   bins: {start: number; n: number; forecast: number; observed: number}[]
 }
+type Evaluation = {n: number; dates: number; counts: Record<string, number>}
+export type JointReport = Evaluation & {
+  games: number
+  metrics: null | {
+    wins: number; observed: number; forecast: number; independent: number
+    brier: number; reference: number; delta: number; low: number | null; high: number | null
+  }
+}
 export type LabSnapshot = {
   version: string; date: string; model: string; dataset: string; invocation: string; source: string
   calibrationRows: number; players: Candidate[]; days: {date: string; rows: Packed[]}[]
   checks: Record<keyof Stats, Reliability>
   roles: { n: number; mae: number | null; baseline: number | null; presence: Reliability }
-  prospective: {n: number; counts: Record<string, number>; metrics: Reliability | null}
+  coverage?: {
+    dates: number; archived: number; captures: number; latestDate: string | null
+    latestAt: string | null; afterScheduleMinutes: number | null
+  }
+  joint?: {
+    historical: JointReport; prospective: JointReport
+    tickets: Evaluation & {metrics: {wins: number; units: number; roi: number} | null}
+  }
+  prospective: {n: number; dates?: number; counts: Record<string, number>; metrics: Reliability | null}
 }
 
 const stats = (v: Tuple | null) => v && { pts: v[0], reb: v[1], ast: v[2] }

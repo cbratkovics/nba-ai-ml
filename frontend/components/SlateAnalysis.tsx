@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import JointEvidence from '@/components/JointEvidence'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { unpack, type LabSnapshot, type Reliability, type ResultDay } from '@/lib/slateLab'
@@ -29,6 +30,7 @@ function Bins({ stats }: { stats: Reliability }) {
 
 function Calibration({ data }: { data: LabSnapshot }) {
   const live = data.prospective
+  const c = data.coverage
   return (
     <section className="glass-card space-y-4 p-4 text-sm sm:p-6">
       <h2 className="text-xl font-semibold">Do the probabilities hold up?</h2>
@@ -37,18 +39,28 @@ function Calibration({ data }: { data: LabSnapshot }) {
         from the 2025-26 replay. We check them against nightly results from {data.days[0].date} through
         {' '}{data.days.at(-1).date}. A Brier score averages squared probability errors. Lower is better.
       </p>
-      <h3 className="font-semibold">Published before a real points line</h3>
+      <h3 className="font-semibold">Forecasts published before the odds snapshot</h3>
       <p>
-        {live.n} scored comparisons. {live.metrics ?
+        {live.n} scored comparisons{live.dates != null && <> across {live.dates} dates</>}. {live.metrics ?
           'Model Brier ' + live.metrics.brier.toFixed(3) + ' vs ' + live.metrics.reference.toFixed(3) + ' for the market.' :
           'Waiting for 30 settled comparisons to display aggregate scores.'}
       </p>
+      {c && <div className="space-y-1 rounded-lg bg-white/5 p-3 text-text-secondary">
+        <p>Of {c.dates} evaluated dates, {c.archived} have archived forecasts for this test and {c.captures} have
+          verified odds snapshots. These dates can differ.</p>
+        {c.latestAt && c.afterScheduleMinutes != null && <p>
+          Latest verified snapshot in this window · {c.latestDate} slate,
+          {' '}{c.latestAt.slice(0,16).replace('T',' ')} UTC,
+          {' '}{Math.abs(c.afterScheduleMinutes)} minutes {c.afterScheduleMinutes < 0 ? 'before' : 'after'} the 20:00 UTC schedule.
+          Games already underway are excluded.
+        </p>}
+      </div>}
       {live.metrics && <Bins stats={live.metrics} />}
       <p className="text-text-secondary">
         This test pairs frozen forecasts with later DraftKings points snapshots taken before tipoff.
         It uses both sides of the price to remove the margin proportionally. It counts supported non-push outcomes
         with actuals, independently of the <Link href="/ledger" className="text-secondary underline">paper ledger</Link>.
-        Your entries are excluded. Only groups of at least 10 appear in the breakdown. There is no prospective test of parlay payouts.
+        Your entries are excluded. Only groups of at least 10 appear in the breakdown.
       </p>
       {Object.keys(live.counts).length > 0 && <p className="text-xs text-text-secondary">
         Exclusions among archived capture dates · {live.counts.excluded ?? 0} ineligible or unmatched,
@@ -137,7 +149,7 @@ export default function SlateAnalysis({ mode, through, scored, mae }: {
             and waits for 100 qualifying rows. It uses corrected records. An appearance does not guarantee a full game.</p>
         </details>}
       </> :
-        <><Legs key={data.dataset} players={data.players} days={days} /><Calibration data={data} /></>}
+        <><Legs key={data.dataset} players={data.players} days={days} /><Calibration data={data} /><JointEvidence joint={data.joint} /></>}
       <p className="text-xs text-text-secondary">
         Model {data.model.slice(0,7)} · <a className="underline" href={LINKS.github + '/blob/main/docs/slate-analysis.md'}>Methods and limitations</a>
       </p>

@@ -49,3 +49,20 @@ test('wire decoder keeps real zeroes and rejects malformed, duplicate or false p
     assert.throws(() => unpack([{date,rows:broken}]))
   }
 })
+
+test('paired reports reconcile all games, disclosure limits and capture timing across midnight', () => {
+  const report = {n:0, dates:0, games:1, counts:{sparse:1}, metrics:null}
+  const tickets = {n:0, dates:0, counts:{}, metrics:null}
+  const joint = {historical:report, prospective:report, tickets}
+  const coverage = {dates:1, archived:0, captures:1, latestDate:days[0].date,
+    latestAt:'2027-01-01T01:00:22Z', afterScheduleMinutes:300}
+  const ok = patch => alignedLab({...payload, joint, coverage, ...patch}, latest, [line], 'm')
+  assert.ok(ok({}))
+  for (const patch of [{counts:{}},{games:2},{metrics:{wins:0}},{dates:2},{n:-1}]) {
+    assert.equal(ok({joint:{...joint,historical:{...report,...patch}}}),false)
+  }
+  assert.equal(ok({joint:{...joint,tickets:{...tickets,n:1,dates:1}}}),false)
+  for (const patch of [{afterScheduleMinutes:0},{latestDate:date},{captures:0},{archived:2}]) {
+    assert.equal(ok({coverage:{...coverage,...patch}}),false)
+  }
+})

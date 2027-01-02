@@ -1,12 +1,95 @@
 """Retrospective diagnostics and a separate, prospective, pre-capture probability test."""
 
+import json
+import tempfile
 from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, timedelta
 from math import ceil, floor, isfinite
+from pathlib import Path
 
 import pandas as pd
+from huggingface_hub import snapshot_download
 
-from nba.decisions.slate_lab import TARGETS, distribution, profile
+from nba import config
+from nba.decisions.slate_lab import HISTORY, TARGETS, distribution, profile
 from nba.ledger.rule import implied_probability
+from nba.lines.schedule import EASTERN, PROVISIONAL_PREFIX
+from nba.lines.store import private_snapshot
+
+
+def _aware(value):
+    """Require an explicit offset on every clock used to establish ordering."""
+    try:
+        stamp = datetime.fromisoformat(value) if isinstance(value, str) else value
+        if (
+            isinstance(stamp, datetime)
+            and stamp.tzinfo is not None
+            and stamp.utcoffset() is not None
+        ):
+            return stamp.astimezone(UTC)
+    except (OverflowError, TypeError, ValueError):
+        pass
+    return None
+
+
+def coverage(api, days, archives, snapshot=None):
+    """Count distinct scored dates, archived dates and API capture dates independently.
+
+    The capture job writes its actual start time before fetching. A completed
+    record must also confirm a successful API call that produced lines. This
+    measures capture coverage, not whether any price was eligible for scoring.
+    The schedule is only a reference for the signed offset of the latest start.
+    """
+    dates = {d["date"] for d in days}
+    if len(dates) > HISTORY or any(date.fromisoformat(d).isoformat() != d for d in dates):
+        raise ValueError("Expected a bounded window of scored dates")
+    summary = dict(
+        dates=len(dates),
+        archived=len(dates.intersection(archives)),
+        captures=0,
+        latestDate=None,
+        latestAt=None,
+        afterScheduleMinutes=None,
+    )
+    if not dates:
+        return summary
+    revision, available = snapshot or private_snapshot(api)
+    paths = {d: f"{config.CAPTURES_DIR}/{d}.json" for d in sorted(dates)}
+    wanted = {d: path for d, path in paths.items() if path in available}
+    if not wanted:
+        return summary
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot_download(
+            config.HF_LINES_REPO,
+            repo_type="dataset",
+            revision=revision,
+            allow_patterns=list(wanted.values()),
+            local_dir=tmp,
+            token=config.hf_token(),
+        )
+        for day, path in wanted.items():
+            record = json.loads((Path(tmp) / path).read_text())
+            stamp = _aware(record.get("snapshot_at_utc"))
+            if (
+                record.get("date") != day
+                or record.get("status") != "captured"
+                or record.get("trigger") not in ("schedule", "dispatch")
+                or any(
+                    type(record.get(k)) is not int or record[k] < 1
+                    for k in ("n_calls_ok", "n_lines")
+                )
+                or stamp is None
+                or stamp.astimezone(EASTERN).date().isoformat() != day
+            ):
+                continue
+            scheduled = datetime.fromisoformat(f"{day}T{config.CAPTURE_SNAPSHOT_UTC}+00:00")
+            summary.update(
+                captures=summary["captures"] + 1,
+                latestDate=day,
+                latestAt=stamp.isoformat(),
+                afterScheduleMinutes=(stamp - scheduled) // timedelta(minutes=1),
+            )
+    return summary
 
 
 def over(hist, line):
@@ -58,30 +141,62 @@ def diagnostics(days, pools):
     return {t: report(events[t]) for t in TARGETS}
 
 
-def _event(player, stamp, row, quote):
-    # Use both clocks, rejecting same-second captures and ambiguous matchups.
+def _verified_clocks(player, stamp, row, quote):
+    """Check both tip times, forecast issue time and the archive server clock."""
+    generated = _aware(player.get("generated"))
+    issued = _aware(stamp)
+    snap = _aware(quote.snapshot_at_utc)
+    tip = _aware(quote.commence_time_utc)
+    scheduled = _aware(player.get("tip"))
+    update = _aware(quote.line_last_update_utc)
+    if None in (generated, issued, snap, tip, scheduled, update):
+        return False
+    return (
+        _aware(row.get("generated")) == generated
+        and _aware(row.get("tip")) == scheduled
+        and tip.astimezone(EASTERN).date().isoformat() == player["date"]
+        and scheduled.astimezone(EASTERN).date().isoformat() == player["date"]
+        and generated <= issued < snap < min(tip, scheduled)
+        and update <= snap
+        # Apply the same forecast age limit as the live comparison at capture time.
+        and snap - generated <= timedelta(hours=36)
+    )
+
+
+def _matches(player, quote):
+    if any(
+        pd.isna(x) for x in (quote.player_id, quote.home_team, quote.away_team, quote.match_method)
+    ):
+        return False
+    if player["game"].startswith(PROVISIONAL_PREFIX):
+        if player["game"] != f"{PROVISIONAL_PREFIX}{getattr(quote, 'event_id', None)}":
+            return False
     home, away = (
         (player["team"], player["opponent"])
         if player["home"]
         else (player["opponent"], player["team"])
     )
-    snap = pd.to_datetime(quote.snapshot_at_utc, utc=True, errors="coerce")
-    tip = pd.to_datetime(quote.commence_time_utc, utc=True, errors="coerce")
-    update = pd.to_datetime(quote.line_last_update_utc, utc=True, errors="coerce")
+    return (
+        quote.player_id == player["id"]
+        and str(quote.game_date) == player["date"]
+        and (home, away) == (quote.home_team, quote.away_team)
+        and quote.match_method in ("team", "alias", "league")
+        and (
+            quote.match_method == "league" if pd.isna(quote.team) else quote.team == player["team"]
+        )
+    )
+
+
+def _event(player, stamp, row, quote):
     if (
         not player["qualified"]
         or player["hist"] is None
-        or (home, away) != (quote.home_team, quote.away_team)
-        or quote.match_method not in ("team", "alias", "league")
-        or (pd.notna(quote.team) and quote.team != player["team"])
-        or not (pd.Timestamp(player["generated"]) <= stamp < snap < tip)
-        or not snap < pd.Timestamp(player["tip"])
-        or not update <= snap
         or not row
-        or row["game"] != player["game"]
-        or row["team"] != player["team"]
-        or row["pred"] != player["pred"]
-        or row["tip"] != player["tip"]
+        or not row.get("preTip")
+        or not row.get("qualified")
+        or any(row.get(k) != player[k] for k in ("id", "game", "team", "opponent", "home", "pred"))
+        or not _matches(player, quote)
+        or not _verified_clocks(player, stamp, row, quote)
     ):
         return "excluded"
     if row["status"] != "scored":
@@ -96,12 +211,14 @@ def _event(player, stamp, row, quote):
         or any(pd.isna(x) or not isfinite(x) or abs(x) < 100 or x % 1 for x in prices)
     ):
         return "excluded"
+    a, b = map(implied_probability, prices)
+    if a + b < 1 - 1e-12:
+        return "excluded"
     if row["actual"]["pts"] == line:
         return "push"
     probability = over(player["hist"]["pts"], line)
     if probability is None:
         return "sparse"
-    a, b = map(implied_probability, prices)
     return probability, int(row["actual"]["pts"] > line), a / (a + b)
 
 
@@ -112,6 +229,7 @@ def prospective(days, archives, lines):
     """
     counts = Counter()
     events = []
+    dates = set()
     for day in days:
         date = day["date"]
         if date not in archives or date not in lines:
@@ -135,6 +253,7 @@ def prospective(days, archives, lines):
                 counts[event] += 1
             else:
                 events.append(event)
+                dates.add(date)
     # Publish rounded summaries only, withholding small reliability bins.
     metrics = None
     if len(events) >= 30:
@@ -142,7 +261,7 @@ def prospective(days, archives, lines):
         for key in ("brier", "reference"):
             metrics[key] = round(metrics[key], 3)
         metrics["bins"] = [b for b in metrics["bins"] if b["n"] >= 10]
-    return dict(n=len(events), counts=dict(counts), metrics=metrics)
+    return dict(n=len(events), dates=len(dates), counts=dict(counts), metrics=metrics)
 
 
 def role_check(days):

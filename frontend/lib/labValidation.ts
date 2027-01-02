@@ -1,7 +1,37 @@
 import type { LatestSlate, RollingLine } from './data'
-import type { LabSnapshot, Stats } from './slateLab'
+import type { LabSnapshot, Stats, JointReport } from './slateLab'
 
 const targets: (keyof Stats)[] = ['pts', 'reb', 'ast']
+
+const count = (v: number) => Number.isSafeInteger(v) && v >= 0
+const probability = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1
+
+function verifiedReport(r: JointReport | NonNullable<LabSnapshot['joint']>['tickets'], days: number) {
+  if (!r || !count(r.n) || !count(r.dates) || r.dates > Math.min(days, r.n) ||
+      !!r.n !== !!r.dates || !r.counts || !Object.values(r.counts).every(count)) return false
+  if ('games' in r && r.games !== r.n + Object.values(r.counts).reduce((a,b) => a+b, 0)) return false
+  if (r.n < 30 || r.dates < 5) return r.metrics === null
+  const m = r.metrics
+  if (!m || !count(m.wins) || m.wins > r.n) return false
+  if ('roi' in m) return Number.isFinite(m.units) && Number.isFinite(m.roi) &&
+    Math.abs(m.units / r.n - m.roi) <= 0.005 / r.n + 0.000051
+  return [m.forecast, m.independent, m.brier, m.reference].every(probability) &&
+    m.observed === m.wins / r.n && Math.abs(m.brier - m.reference - m.delta) < 1e-10 &&
+    (r.dates < 10 ? m.low === null && m.high === null :
+      Number.isFinite(m.low) && Number.isFinite(m.high) && m.low <= m.high)
+}
+
+function verifiedEvidence(data: LabSnapshot) {
+  const { joint, coverage: c, days } = data
+  if (joint && (![joint.historical, joint.prospective, joint.tickets].every(r => verifiedReport(r, days.length)) ||
+      joint.historical.games !== new Set(days.flatMap(d => d.rows.map(r => r[4]))).size ||
+      joint.tickets.n > joint.prospective.n)) return false
+  if (!c) return true
+  return c.dates === days.length && [c.archived, c.captures].every(x => count(x) && x <= days.length) &&
+    (c.captures === 0 ? c.latestAt === null && c.latestDate === null && c.afterScheduleMinutes === null :
+      days.some(d => d.date === c.latestDate) && Number.isFinite(Date.parse(c.latestAt)) &&
+      Math.trunc((Date.parse(c.latestAt) - Date.parse(c.latestDate + 'T20:00:00Z')) / 60000) === c.afterScheduleMinutes)
+}
 
 /** Fail closed across independently published caches, even for same-date reruns. */
 export function alignedLab(data: LabSnapshot, latest: LatestSlate, lines: RollingLine[], model: string) {
@@ -12,7 +42,7 @@ export function alignedLab(data: LabSnapshot, latest: LatestSlate, lines: Rollin
       data.players.length !== latest.predictions.length || !data.days.length ||
       !/^[a-f0-9]{40}$/.test(data.source)) return false
   const slate = new Map(latest.predictions.map(r => [r.player_id, r]))
-  if (slate.size !== latest.n_players) return false
+  if (slate.size !== latest.n_players || !verifiedEvidence(data)) return false
   for (const p of data.players) {
     const r = slate.get(p.id)
     if (!r || p.date !== data.date || p.team !== r.team || p.opponent !== r.opponent ||

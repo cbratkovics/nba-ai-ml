@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { profile, rankHistory, readWeights, score, startCall, startHistory } from '../lib/fantasy.ts'
+import { errorRange, profile, rankHistory, readWeights, score, startCall, startHistory } from '../lib/fantasy.ts'
 import { lockReason } from '../lib/slateLab.ts'
 
 const stats = (pts, reb = 0, ast = 0) => ({ pts, reb, ast })
@@ -56,6 +56,51 @@ const player = {
 }
 const make = (overrides = {}, minutes = null) => profile({ ...player, ...overrides }, weights, minutes)
 const rival = make({ id: 2, name: 'B', pred: stats(10), baseline: stats(11) })
+
+test('personal quartiles preserve signed, correlated category misses and require eight appearances', () => {
+  const errors = [8, -7, -2, 1, 3, -5, 2, -1].map(x => stats(x, -x, 1))
+  const original = structuredClone(errors)
+  assert.deepEqual(errorRange(errors, weights), { low: 1, high: 1 })
+  assert.deepEqual(errorRange(errors, stats(1)), { low: -2.75, high: 2.25 })
+  assert.deepEqual(errorRange(errors, stats(0, 2)), { low: -4.5, high: 5.5 })
+  assert.equal(errorRange(errors.slice(0, 7), weights), null)
+  assert.equal(errorRange([...errors, stats(NaN)], weights), null)
+  assert.deepEqual(errors, original)
+})
+
+test('manual status affects current scenarios without changing the original projection or availability', () => {
+  const original = structuredClone(player)
+  const active = profile(player, weights, 15, 'active')
+  assert.equal(active.model, 20)
+  assert.equal(active.scenario, 10)
+  assert.equal(active.ifAbsentZero, 10)
+  assert.equal(profile(player, weights, 15, 'unknown').ifAbsentZero, 8)
+  assert.equal(profile(player, weights, 15, 'limited').ifAbsentZero, null)
+  const out = profile(player, weights, 15, 'out')
+  assert.equal(out.scenario, 0)
+  assert.equal(out.ifAbsentZero, 0)
+  assert.equal(out.model, 20)
+  assert.deepEqual(player, original)
+  assert.deepEqual(profile(player, weights, 15), profile(player, weights, 15, 'unknown'))
+})
+
+test('an absent or limited player pauses calls even when the other player has a strong lead', () => {
+  const favorite = profile(player, weights, null, 'active')
+  assert.equal(startCall(favorite, rival, null).id, player.id)
+  for (const status of ['limited', 'out']) {
+    const blocked = profile(rival.player, weights, null, status)
+    assert.equal(startCall(favorite, blocked, null).lean, null)
+    assert.equal(startCall(blocked, favorite, null).lean, null)
+    assert.equal(startCall(profile(player, weights, null, status), rival, null).lean, null)
+    assert.equal(startCall(profile(player, weights, null, status), blocked, null).lean, null)
+  }
+  for (const minutes of [0, -1, NaN, Infinity]) {
+    assert.equal(startCall(favorite, profile(rival.player, weights, minutes, 'active'), null).lean, null)
+  }
+  assert.equal(startCall(favorite, rival, 'Game started').lean, null)
+  assert.equal(startCall(profile(player, weights, 5, 'active'), rival, null).lean, null)
+  assert.equal(startCall(profile({ ...player, errors: [] }, weights, null, 'active'), rival, null).lean, null)
+})
 
 test('sum signed within-game residuals before taking absolute error and keep scenarios separate', () => {
   const adjusted = make({}, 15)
