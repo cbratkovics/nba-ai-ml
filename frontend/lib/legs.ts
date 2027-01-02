@@ -41,18 +41,47 @@ export function singleLeg({ player, stat, line, side }: Leg) {
   }
 }
 
-export type Draft = Pick<Leg, 'stat' | 'side'> & { player: Candidate | null; line: string; price: string }
+export type Draft = Pick<Leg, 'stat' | 'side'> & {
+  player: Candidate | null; line: string; price: string; opposite?: string
+}
+
+/** Quotes belong to one side of a specific line. Refresh both after changing the market. */
+export function editLeg(draft: Draft, patch: Partial<Draft>): Draft {
+  const next = { ...draft, ...patch }
+  if ('player' in patch || 'stat' in patch) next.line = ''
+  if ('player' in patch || 'stat' in patch || 'line' in patch || 'side' in patch) next.price = ''
+  if (next.price !== draft.price || !next.price) next.opposite = ''
+  return next
+}
+
+/** Normalize implied probabilities only when both prices could describe one two-way market. */
+export function twoWay(price: number | null, opposite: number | null) {
+  if (price == null || opposite == null || !(price > 0 && price < 1 && opposite > 0 && opposite < 1)) return null
+  const total = price + opposite
+  return total < 1 - 1e-12 ? null : price / total
+}
+
+/** Recount the same replay outcomes at adjacent lines, with pushes handled at each line. */
+export function nearbyLines(leg: Leg) {
+  if (singleLeg(leg)?.rate == null) return []
+  return [leg.line - 1, leg.line + 1].flatMap(line => {
+    const rate = singleLeg({ ...leg, line })?.rate
+    return rate == null ? [] : [{ line, rate }]
+  })
+}
 
 /** Only ordinary clock expiry can switch a valid forecast into historical review.
  * Missing or contradictory pregame evidence always blocks the calculation. */
 export function checkLeg(d: Draft, lock: string | null) {
   const review = lock === 'Game started' || lock === 'Stale forecast'
   const price = breakEven(d.price)
+  const opposite = breakEven(d.opposite ?? '')
   const line = parseLine(d.line)
   const leg: Leg | null = d.player && line != null && (!lock || review)
     ? { player: d.player, line, side: d.side, stat: d.stat } : null
   const estimate = leg && singleLeg(leg)
-  return { lock, review, leg, estimate, price }
+  const normalized = !lock && estimate?.rate != null ? twoWay(price, opposite) : null
+  return { lock, review, leg, estimate, price, opposite, normalized }
 }
 
 const limits: Stats = { pts: 8, reb: 3, ast: 2 }
@@ -148,4 +177,17 @@ export function jointScenario(legs: Leg[], days: ResultDay[]) {
     independent: marginal.reduce((product, n) => product * (n / resolved), 1),
     low: Math.min(...sensitivity), high: Math.max(...sensitivity),
   }
+}
+
+/** Do not infer a combined price by multiplying singles. A whole-line push
+ * can change the ticket and requires the book's own settlement rules. */
+export function checkTicket(checks: ReturnType<typeof checkLeg>[], days: ResultDay[]) {
+  const review = checks.every(c => c.review)
+  const result = checks.every(c => c.leg && c.estimate?.rate != null && c.review === review)
+    ? jointScenario(checks.map(c => c.leg!), days)
+    : { error: 'Use valid legs with sufficient support from the same game. Keep review and pregame legs separate.' }
+  const priceable = !review && 'wins' in result && !result.error &&
+    Math.min(result.wins, result.resolved - result.wins) >= 5 &&
+    checks.every(c => !c.lock && c.leg.line % 1 === .5)
+  return { result, review, priceable }
 }

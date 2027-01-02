@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { lockReason } from '../lib/slateLab.ts'
-import { breakEven, checkLeg, jointScenario, parseLine, singleLeg } from '../lib/legs.ts'
+import { breakEven, checkLeg, checkTicket, editLeg, jointScenario, nearbyLines, parseLine, singleLeg, twoWay } from '../lib/legs.ts'
 
 const player = {
   id: 1, date: '2027-01-01', game: 'g1', qualified: true, home: true, avgMinutes: 30,
@@ -106,4 +106,57 @@ test('four legs can share two opponent profiles, or four distinct players with t
   assert.deepEqual(jointScenario(four, cards), jointScenario(same, cards))
   assert.deepEqual(jointScenario(four.slice().reverse(), cards), jointScenario(four, cards))
   assert.match(jointScenario([...four, leg], cards).error, /two to four/)
+})
+
+test('two-way benchmark uses both implied prices and keeps raw break-even separate', () => {
+  const market = { ...leg, line: '3', price: '-110', opposite: '-110' }
+  const check = checkLeg(market, null)
+  assert.equal(check.price, 110 / 210)
+  assert.equal(check.normalized, .5)
+  assert.equal(check.estimate.rate, 50 / 90)
+  const first = breakEven('-125'), second = breakEven('+105')
+  assert.equal(twoWay(first, second), first / (first + second))
+  assert.equal(twoWay(second, first), second / (first + second))
+  for (const bad of [null, NaN, 0, 1, .25]) assert.equal(twoWay(.5, bad), null)
+  for (const change of [{ price: '' }, { opposite: 'bad' }, { opposite: '+200' }, { line: '7' }]) {
+    assert.equal(checkLeg({ ...market, ...change }, null).normalized, null)
+  }
+  for (const reason of ['Game started', 'Stale forecast', 'Outside pregame filter']) {
+    assert.equal(checkLeg(market, reason).normalized, null)
+  }
+})
+
+test('editing a selection cannot reuse quotes from an old player, line or side', () => {
+  const draft = { ...leg, line: '2.5', price: '+105', opposite: '-125' }
+  for (const patch of [{ player: { ...player, id: 2 } }, { stat: 'pts' }, { side: 'under' }, { line: '3' }]) {
+    const next = editLeg(draft, patch)
+    assert.equal(next.price, '')
+    assert.equal(next.opposite, '')
+    assert.equal(next.line, patch.stat || patch.player ? '' : patch.line ?? draft.line)
+  }
+  assert.equal(editLeg(draft, { price: '-120' }).opposite, '')
+  assert.equal(editLeg(draft, { opposite: '-140' }).price, '+105')
+})
+
+test('line sensitivity uses the correct denominator and suppresses unsupported thresholds', () => {
+  assert.deepEqual(nearbyLines(leg), [{ line: 2, rate: 60 / 80 }])
+  assert.deepEqual(nearbyLines({ ...leg, line: 2.5 }), [{ line: 1.5, rate: .8 }, { line: 3.5, rate: .5 }])
+  assert.deepEqual(nearbyLines({ ...leg, line: .5, side: 'under' }), [{ line: 1.5, rate: .2 }])
+  assert.deepEqual(nearbyLines({ ...leg, line: 4 }), [])
+})
+
+test('joint price comparison needs a supported, unlocked same-game ticket with no whole lines', () => {
+  const hist = { ...player.hist, pts: [...Array(15).fill(0), 50, 50] }
+  const p = { ...player, hist }
+  const check = (stat, line, player = p, lock = null) => checkLeg({ ...leg, player, stat, line, price: '' }, lock)
+  const a = check('pts', '15.5'), b = check('ast', '2.5')
+  assert.equal(checkTicket([a, b], days).priceable, true)
+  for (const group of [
+    [a], [a, b, a, b, a], [a, a], [a, check('ast', '3')], [a, check('ast', '8.5')],
+    [a, check('ast', '2.5', { ...p, game: 'another' })], [a, check('ast', '2.5', p, 'Game started')],
+    [check('pts', '15.5', p, 'Game started'), check('ast', '2.5', p, 'Stale forecast')],
+  ]) assert.equal(checkTicket(group, days).priceable, false)
+  const onlyWins = days.map(d => ({ ...d, rows: d.rows.map(r => ({ ...r, actual: { pts: 30, ast: 5 } })) }))
+  assert.equal(checkTicket([a, b], onlyWins).priceable, false)
+  assert.equal(checkTicket([a, b], days.slice(0, 3)).priceable, false)
 })

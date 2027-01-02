@@ -54,17 +54,40 @@ export function rankHistory(days: ResultDay[], weights: Stats) {
 
 type Inputs = Pick<Candidate, 'id' | 'name' | 'date' | 'pred' | 'baseline' | 'avgMinutes' | 'errors' | 'availability'>
 
-export function profile<T extends Inputs>(player: T, weights: Stats, minutes: number | null) {
+export type LineupStatus = 'unknown' | 'active' | 'limited' | 'out'
+
+/** Descriptive quartiles of signed, within-game errors. Require two games per
+ * quartile. A player's historical spread is not a prediction interval. */
+export function errorRange(errors: Stats[], weights: Stats) {
+  if (errors.length < 8) return null
+  const values = errors.map(e => score(e, weights)).sort((a, b) => a - b)
+  if (!values.every(Number.isFinite)) return null
+  function quartile(p: number) {
+    const position = (values.length - 1) * p
+    const i = Math.floor(position)
+    return values[i] + (values[i + 1] - values[i]) * (position - i)
+  }
+  return { low: quartile(0.25), high: quartile(0.75) }
+}
+
+export function profile<T extends Inputs>(
+  player: T, weights: Stats, minutes: number | null, lineup: LineupStatus = 'unknown',
+) {
   const model = score(player.pred, weights)
   const baseline = player.baseline ? score(player.baseline, weights) : null
   // Preserve the covariance between categories by summing within each game first.
   const mae = player.errors.length
     ? player.errors.reduce((sum, error) => sum + Math.abs(score(error, weights)), 0) / player.errors.length
     : null
-  const scenario = minutes == null ? model :
-    player.avgMinutes && player.avgMinutes > 0 ? model * minutes / player.avgMinutes : null
-  const ifAbsentZero = scenario != null && player.availability != null ? scenario * player.availability : null
-  return { player, model, baseline, mae, scenario, ifAbsentZero }
+  const scenario = lineup === 'out' ? 0 : minutes == null ? model :
+    Number.isFinite(minutes) && minutes >= 0 && player.avgMinutes && player.avgMinutes > 0
+      ? model * minutes / player.avgMinutes : null
+  // Active is a user-supplied assumption for this scenario. Do not invent an
+  // appearance probability for a player under a restriction or evaluation.
+  const ifAbsentZero = lineup === 'out' || lineup === 'active' ? scenario :
+    lineup === 'unknown' && scenario != null && player.availability != null
+      ? scenario * player.availability : null
+  return { player, model, baseline, mae, scenario, ifAbsentZero, lineup, minutes }
 }
 
 type Profile = ReturnType<typeof profile>
@@ -74,6 +97,17 @@ export function startCall(a: Profile, b: Profile, block: string | null) {
   if (block) return { lean: null, reason: block }
   if (a.player.id === b.player.id || a.player.date !== b.player.date) {
     return { lean: null, reason: 'Choose two different players on the same slate.' }
+  }
+  if (a.lineup === 'out' || b.lineup === 'out') {
+    if (a.lineup === b.lineup) return { lean: null, reason: 'You marked both players out. Choose other players.' }
+    const unavailable = a.lineup === 'out' ? a : b
+    return { lean: null, reason: 'You marked ' + unavailable.player.name + ' out. Replace this player to compare two available options.' }
+  }
+  if (a.lineup === 'limited' || b.lineup === 'limited') {
+    return { lean: null, reason: 'You flagged uncertain availability or a minutes limit. Test minutes below and confirm the role before choosing.' }
+  }
+  if (a.minutes === 0 || b.minutes === 0) {
+    return { lean: null, reason: 'A zero-minute scenario leaves a slot empty. Choose positive minutes for both players to compare starts.' }
   }
   const [top, other] = a.model > b.model ? [a, b] : [b, a]
   if (top.baseline == null || other.baseline == null || compare(top.baseline, other.baseline) <= 0) {

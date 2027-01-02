@@ -10,10 +10,11 @@ Layout:
     lines/<date>_manual.parquet     hand-entered lines for the date (source = manual)
     usage/odds_api.jsonl            every call to The Odds API with its cost (nba.lines.guard)
     recommendations/<date>.json     the private view for a captured night
+    pair_quotes/v1/<date>/<game>.json    optional two-leg price, read only by pair_quotes
 
-`pull` brings the whole repo into a local root (the warehouse loader reads lines/ and
-captures/ from there); `push` uploads named files in one commit. Writes are refused during
-a rehearsal like every other Hugging Face write.
+`pull` brings only the capture and recommendation files into a local root. The warehouse loader
+reads lines/ and captures/ there. `push` uploads named files in one commit. During a rehearsal,
+all Hugging Face writes are disabled.
 """
 
 from __future__ import annotations
@@ -33,6 +34,14 @@ PREFIXES: tuple[str, ...] = (
     config.ODDS_USAGE_FILE.parent.as_posix(),
     config.RECOMMENDATIONS_DIR.as_posix(),
 )
+
+
+def private_snapshot(api):
+    """Use a single private revision for the price, capture and paper quote reads."""
+    info = api.dataset_info(config.HF_LINES_REPO)
+    if not info.private or not info.sha or info.siblings is None:
+        raise ValueError("Expected a pinned private input")
+    return info.sha, {f.rfilename for f in info.siblings}
 
 
 def ensure_private_repo(repo_id: str = config.HF_LINES_REPO) -> None:

@@ -1,15 +1,17 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, RotateCcw, X } from 'lucide-react'
+import { useSlateClock } from '@/lib/useSlateClock'
 import PlayerPicker from '@/components/PlayerPicker'
 import { lockReason, type Candidate, type ResultDay } from '@/lib/slateLab'
-import { checkLeg, jointScenario, parseLine, type Draft, type Leg } from '@/lib/legs'
+import { breakEven, checkLeg, checkTicket, editLeg, nearbyLines, parseLine, type Draft } from '@/lib/legs'
 
 const blank: Draft = { player: null, stat: 'pts', side: 'over', line: '', price: '' }
 const pct = (x: number) => (x * 100).toFixed(1) + '%'
 const control = 'mt-1 w-full rounded-lg border border-white/20 bg-background p-2 text-base text-text-primary'
 const action = 'inline-flex items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-sm hover:bg-white/10'
+const invalidPrice = 'Use integer American odds of +100 or higher, or -100 or lower.'
 
 function example(players: Candidate[], now?: number): Draft[] {
   // Select a typical scoring profile in the latest game. Never rank by modeled win rate.
@@ -25,7 +27,7 @@ function example(players: Candidate[], now?: number): Draft[] {
 }
 
 function Estimate({ check, days }: { check: ReturnType<typeof checkLeg>; days: ResultDay[] }) {
-  const { leg, estimate: s, price } = check
+  const { leg, estimate: s, price, normalized, review } = check
   if (!leg) return null
   if (!s) return <p className="text-warning">Need at least 100 comparable replay outcomes.</p>
   const { player, stat, line, side } = leg
@@ -34,6 +36,7 @@ function Estimate({ check, days }: { check: ReturnType<typeof checkLeg>; days: R
   const wins = recent.filter(r => side === 'over' ? r.actual![stat] > line : r.actual![stat] < line).length
   const pushes = recent.filter(r => r.actual![stat] === line).length
   const losses = s.count - s.wins - s.push
+  const nearby = nearbyLines(leg)
   return (
     <div className="space-y-3 tabular-nums">
       <div className="grid grid-cols-2 gap-3 rounded-lg bg-white/5 p-3">
@@ -41,10 +44,16 @@ function Estimate({ check, days }: { check: ReturnType<typeof checkLeg>; days: R
           <div className="text-xs text-text-secondary">Win if played, no push</div>
           <strong className="text-xl text-secondary">{s.rate == null ? 'Withheld' : pct(s.rate)}</strong>
         </div>
-        <div>
+        {!review && <div>
           <div className="text-xs text-text-secondary">Raw break-even</div>
           <strong className="text-xl">{price == null ? 'N/A' : pct(price)}</strong>
-        </div>
+        </div>}
+        {normalized != null && <p className="col-span-2 border-t border-white/10 pt-2">
+          No-vig benchmark for {side} <strong>{pct(normalized)}</strong>
+          <span className="mt-1 block text-xs text-text-secondary">
+            Both prices are normalized to 100%. The raw rate is still the threshold at your price.
+          </span>
+        </p>}
       </div>
       {s.rate == null ? <p className="text-warning">Too few examples on one side of this line. Need five each way.</p> : (
         <div>
@@ -60,6 +69,11 @@ function Estimate({ check, days }: { check: ReturnType<typeof checkLeg>; days: R
           </div>
         </div>
       )}
+      {nearby.length > 0 && <p className="text-text-secondary">
+        Moving the line by one unit gives{' '}
+        {nearby.map(item => pct(item.rate) + ' at ' + item.line).join(' and ')}.
+        {' '}Same replay sample, excluding pushes at each line.
+      </p>}
       <p className="text-text-secondary">
         Replay scenarios span {s.low} to {s.high} at the 10th and 90th percentiles ({s.count.toLocaleString('en-US')} samples).
         {recent.length > 0 && <> Across {recent.length} recent box scores for this player, the chosen side would
@@ -69,12 +83,37 @@ function Estimate({ check, days }: { check: ReturnType<typeof checkLeg>; days: R
   )
 }
 
+function TicketPrice({ rate, low, high }: { rate: number; low: number; high: number }) {
+  const [text, setText] = useState('')
+  const threshold = breakEven(text)
+  return (
+    <div className="space-y-2 rounded-lg border border-white/15 p-3 text-sm">
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+        <label className="text-text-secondary">Offered ticket price
+          <input className={control} placeholder="Optional, American odds" autoComplete="off" value={text}
+            aria-invalid={!!text && threshold == null} onChange={e => setText(e.target.value)} />
+        </label>
+        {threshold != null && <>
+          <div><span className="text-text-secondary">Ticket break-even</span>
+            <p className="text-xl font-semibold">{pct(threshold)}</p></div>
+          <div><span className="text-text-secondary">Paired scenario rate</span>
+            <p className="text-xl font-semibold">{pct(rate)}</p></div>
+        </>}
+      </div>
+      {text && threshold == null && <p className="text-warning">{invalidPrice}</p>}
+      {threshold != null && low <= threshold && high >= threshold &&
+        <p className="text-warning">Break-even falls inside the range from omitting one date at a time.</p>}
+      <p className="text-text-secondary">
+        Use the price offered for all legs together. This assumes every player appears and no leg is void.
+        Any edit to a leg clears the ticket price. A simulated difference cannot establish an advantage.
+      </p>
+    </div>
+  )
+}
+
 function Joint({ checks, days }: { checks: ReturnType<typeof checkLeg>[]; days: ResultDay[] }) {
   if (checks.length < 2) return null
-  const review = checks.every(c => c.review)
-  const result = checks.every(c => c.leg && c.estimate?.rate != null && c.review === review)
-    ? jointScenario(checks.map(c => c.leg!), days)
-    : { error: 'Use valid legs with sufficient support from the same game. Keep review and pregame legs separate.' }
+  const { review, result, priceable } = checkTicket(checks, days)
   return (
     <section className="glass-card space-y-3 p-4 sm:p-6" aria-live="polite">
       <h2 className="text-xl font-semibold">What if these legs move together?</h2>
@@ -94,6 +133,10 @@ function Joint({ checks, days }: { checks: ReturnType<typeof checkLeg>[]; days: 
                 <p className="text-xl font-semibold">{pct(result.low)} to {pct(result.high)}</p></div>
             </>}
         </div>
+        {priceable ? <TicketPrice rate={result.rate} low={result.low} high={result.high} /> :
+          !review && checks.some(c => Number.isInteger(c.leg?.line)) && <p className="text-warning">
+            Ticket pricing requires half lines. A push on a whole line can change which legs count and the price.
+          </p>}
         <p className="text-sm text-text-secondary">
           Both comparisons use the same matched games across {result.dates} dates, excluding {result.pushes} with a push.
           The paired rate keeps errors together. The independent rate multiplies each leg’s win share in that sample.
@@ -106,28 +149,26 @@ function Joint({ checks, days }: { checks: ReturnType<typeof checkLeg>[]; days: 
 }
 
 export default function LegLab({ players, days }: { players: Candidate[]; days: ResultDay[] }) {
-  const [now, setNow] = useState<number | null>(null)
+  const now = useSlateClock(players)
   const [edits, setEdits] = useState<Draft[] | null>(null)
+  const [revision, setRevision] = useState(0)
   const options = useMemo(() => [...players].sort((a, b) => a.name.localeCompare(b.name, 'en-US')), [players])
-  useEffect(() => {
-    const update = () => setNow(Date.now())
-    update()
-    const timer = window.setInterval(update, 10000)
-    window.addEventListener('focus', update)
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', update) }
-  }, [])
   const drafts = edits ?? example(players, now)
   const checks = drafts.map(d => checkLeg(d, !d.player ? 'Choose a player' :
     now == null ? 'Checking game time' : lockReason(d.player, now)))
+  function replace(rows: Draft[] | null) {
+    setEdits(rows)
+    setRevision(n => n + 1)
+  }
   function change(index: number, patch: Partial<Draft>) {
-    setEdits(drafts.map((row, i) => i === index ? { ...row, ...patch } : row))
+    replace(drafts.map((row, i) => i === index ? editLeg(row, patch) : row))
   }
   return (
     <div className="space-y-5">
       <section className="glass-card space-y-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">{edits ? 'Your scenario' : 'Hypothetical example'}</h2>
-          <button type="button" className={action} onClick={() => setEdits(null)}>
+          <button type="button" className={action} onClick={() => replace(null)}>
             <RotateCcw aria-hidden size={16} /> Reset example
           </button>
         </div>
@@ -137,7 +178,7 @@ export default function LegLab({ players, days }: { players: Candidate[]; days: 
           Each estimate assumes the player appears. Pushes drop out of the price comparison.
         </p>
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          {drafts.map(({ player, stat, line, side, price }, i) => {
+          {drafts.map(({ player, stat, line, side, price, opposite = '' }, i) => {
             const c = checks[i]
             return (
               <fieldset key={i} className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-black/20 p-3 text-sm sm:p-4">
@@ -145,30 +186,44 @@ export default function LegLab({ players, days }: { players: Candidate[]; days: 
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <PlayerPicker label={'Leg ' + (i + 1)} players={options} value={player}
-                      onChange={p => change(i, { player: p, line: '', price: '' })} />
+                      onChange={p => change(i, { player: p })} />
                   </div>
                   {drafts.length > 1 && <button type="button" aria-label={'Remove leg ' + (i + 1)}
-                    className="rounded-lg p-3 hover:bg-white/10" onClick={() => setEdits(drafts.filter((_, j) => j !== i))}>
+                    className="rounded-lg p-3 hover:bg-white/10" onClick={() => replace(drafts.filter((_, j) => j !== i))}>
                     <X aria-hidden size={18} />
                   </button>}
                 </div>
-                {c.lock && <p className="text-warning" role="status">{c.lock}{c.review && ' · Review only'}</p>}
+                {c.lock && <p className="text-warning" role="status">
+                  {c.lock}{c.review && ' · Review only. Price comparisons are paused.'}
+                </p>}
                 <div className="grid grid-cols-2 gap-2 text-text-secondary sm:grid-cols-4">
                   <label>Stat<select className={control} value={stat}
-                    onChange={e => change(i, { stat: e.target.value as Leg['stat'], line: '', price: '' })}>
+                    onChange={e => change(i, { stat: e.target.value as Draft['stat'] })}>
                     <option value="pts">Points</option><option value="reb">Rebounds</option><option value="ast">Assists</option>
                   </select></label>
                   <label>Side<select className={control} value={side}
-                    onChange={e => change(i, { side: e.target.value as Leg['side'], price: '' })}>
+                    onChange={e => change(i, { side: e.target.value as Draft['side'] })}>
                     <option value="over">Over</option><option value="under">Under</option>
                   </select></label>
                   <label>Line<input className={control} inputMode="decimal" placeholder="12.5" value={line}
-                    aria-invalid={!!line && parseLine(line) == null} onChange={e => change(i, { line: e.target.value, price: '' })} /></label>
-                  <label>US price<input className={control} placeholder="Optional" value={price}
+                    aria-invalid={!!line && parseLine(line) == null} onChange={e => change(i, { line: e.target.value })} /></label>
+                  <label>US price<input className={control} placeholder="Optional" autoComplete="off" value={price}
                     aria-invalid={!!price && c.price == null} onChange={e => change(i, { price: e.target.value })} /></label>
                 </div>
                 {parseLine(line) == null && <p className={line ? 'text-warning' : 'text-text-secondary'}>Enter a positive whole or half line.</p>}
-                {price && c.price == null && <p className="text-warning">Use integer American odds of +100 or higher, or -100 or lower.</p>}
+                {price && c.price == null && <p className="text-warning">{invalidPrice}</p>}
+                {!c.lock && c.estimate?.rate != null && c.price != null && <>
+                  <div className="grid grid-cols-2 items-end gap-2 text-text-secondary">
+                    <label>Opposite price ({side === 'over' ? 'under' : 'over'})
+                      <input className={control} placeholder="Optional" autoComplete="off" value={opposite}
+                        aria-invalid={!!opposite && c.normalized == null}
+                        onChange={e => change(i, { opposite: e.target.value })} />
+                    </label>
+                    <p className="pb-1 text-xs">Enter both prices for the same line, book and time to estimate the no-vig benchmark.</p>
+                  </div>
+                  {opposite && c.normalized == null && <p className="text-warning">{c.opposite == null ?
+                    invalidPrice : 'The two implied rates add to less than 100%. Check the line and both prices.'}</p>}
+                </>}
                 {player && <p>
                   Forecast <strong>{player.pred[stat].toFixed(1)}</strong> · Last 10 <strong>{player.baseline?.[stat]?.toFixed(1) ?? 'N/A'}</strong>
                   <span className="block text-text-secondary">Box scores in {player.appearances} of {player.sample} prior forecasts.
@@ -179,18 +234,20 @@ export default function LegLab({ players, days }: { players: Candidate[]; days: 
             )
           })}
         </div>
-        {drafts.length < 4 && <button type="button" className={action} onClick={() => setEdits([...drafts, blank])}>
+        {drafts.length < 4 && <button type="button" className={action} onClick={() => replace([...drafts, blank])}>
           <Plus aria-hidden size={16} /> Add leg
         </button>}
       </section>
-      <Joint checks={checks} days={days} />
+      <Joint key={revision + ':' + drafts.map(d => d.player?.id).join(',')} checks={checks} days={days} />
       <details className="glass-card space-y-3 p-4 text-sm text-text-secondary sm:p-6">
         <summary className="cursor-pointer font-semibold text-text-primary">How the scenarios work</summary>
         <p>
           Each single leg adds 2025-26 replay errors to the forecast. The pool requires a prior appearance this season within 10 days. It groups players by last-10 average minutes
           (15 to under 25, 25 to under 32, or 32+) and predictions (bins of five points, two rebounds or two assists).
           Nearby prediction bins within the same group fill small pools. Outcomes round to whole numbers with a floor of zero.
-          Break-even uses the single price as entered, including any bookmaker margin. It does not remove that margin.
+          Raw break-even keeps the bookmaker margin. The no-vig benchmark divides the selected side’s
+          implied probability by the sum of both sides’ implied probabilities. This assumes proportional margin.
+          Neighboring lines show sensitivity only when both tails have at least five examples.
         </p>
         <p>
           The separate joint test uses recent scored nights before this slate. Each game supplies at most one match.

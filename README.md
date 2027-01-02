@@ -11,7 +11,7 @@ A frozen LightGBM model predicts NBA points, rebounds and assists from prior gam
 
 [Compare fantasy players](https://nba-ai-ml.vercel.app/compare) · [Check predicted vs actual](https://nba-ai-ml.vercel.app/predictions#results) · [Evaluate parlay legs](https://nba-ai-ml.vercel.app/legs) · [Methods and limitations](docs/slate-analysis.md)
 
-The fantasy tool tests scoring weights, possible minutes changes and the cost of a missed game. The prop tool separates hypothetical scenarios from a forward test against captured points lines. Neither tool has live injury information. No demonstrated parlay edge or profitability is assumed.
+The fantasy tool compares scoring weights, expected minutes, recent misses and manually verified player status. The leg tool compares a line against both quoted sides and lets you enter a combined ticket price. The scorecard separates historical simulation, forecasts archived before tipoff and paper returns at recorded prices. There is no automated injury feed or established betting advantage.
 
 ```mermaid
 flowchart LR

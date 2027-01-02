@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - nba/decisions/slate_lab.py
+      - nba/decisions/joint_evaluation.py
+      - nba/lines/pair_quotes.py
+      - nba/lines/store.py
       - nba/decisions/lab_evaluation.py
       - nba/decisions/publish_lab.py
   workflow_dispatch:

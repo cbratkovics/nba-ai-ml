@@ -150,6 +150,7 @@ def results(rows, known):
         yield dict(
             **forecast(row),
             status=status,
+            generated=_utc(row.prediction_generated_at),
             preTip=bool(row.prediction_generated_at < row.tip_off_utc),
             minutes=_number(row.minutes),
             actual=_stats(row, "actual") if row.has_actual else None,

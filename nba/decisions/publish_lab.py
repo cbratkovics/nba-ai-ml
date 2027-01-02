@@ -14,8 +14,12 @@ import pandas as pd
 from huggingface_hub import CommitOperationAdd, snapshot_download
 
 from nba import config
+from nba.decisions import joint_evaluation as joint
+from nba.decisions import lab_evaluation
 from nba.decisions.lab_evaluation import diagnostics, prospective, role_check
 from nba.decisions.slate_lab import VERSION, build, packed
+from nba.lines import pair_quotes
+from nba.lines.store import private_snapshot
 from nba.storage import hf
 
 PREFIX = f"lab/{VERSION}"
@@ -37,7 +41,7 @@ def archive_path(day):
     return f"{PREFIX}/archive/{day}.json"
 
 
-def read_archives(api, root, revision, dates):
+def read_archives(api, root, revision, dates, pairs=None):
     # The server's commit timestamp is authoritative, not an application clock.
     paths = {archive_path(d): d for d in dates}
     info = api.get_paths_info(
@@ -71,16 +75,15 @@ def read_archives(api, root, revision, dates):
         ):
             raise ValueError("Invalid probability archive")
         archives[day] = (file.last_commit.date, record["players"])
+        if pairs is not None and "pairs" in record:
+            pairs[day] = (file.last_commit.date, record["pairs"])
     return archives
 
 
-def quotes(api, dates):
+def quotes(api, dates, snapshot=None):
     if not dates:
         return {}
-    info = api.dataset_info(config.HF_LINES_REPO)
-    if not info.private or not info.sha or info.siblings is None:
-        raise ValueError("Expected a pinned private input")
-    available = {f.rfilename for f in info.siblings}
+    revision, available = snapshot or private_snapshot(api)
     wanted = {day: f"lines/{day}.parquet" for day in dates if f"lines/{day}.parquet" in available}
     if not wanted:
         return {}
@@ -88,7 +91,7 @@ def quotes(api, dates):
         snapshot_download(
             config.HF_LINES_REPO,
             repo_type="dataset",
-            revision=info.sha,
+            revision=revision,
             allow_patterns=list(wanted.values()),
             local_dir=tmp,
             token=config.hf_token(),
@@ -101,18 +104,32 @@ def prepare(root, revision, api=None):
     data["source"] = revision
     date = data["date"]
     days = {d["date"] for d in data["days"]}
-    archives = read_archives(api, root, revision, days | {date}) if api else {}
-    lines = quotes(api, days.intersection(archives)) if api else {}
+    pairs = {}
+    archives = read_archives(api, root, revision, days | {date}, pairs) if api else {}
+    snapshot = private_snapshot(api) if api and config.hf_token() else None
+    lines = quotes(api, days.intersection(archives), snapshot) if api else {}
     data["prospective"] = prospective(data["days"], archives, lines)
+    if snapshot:
+        data["coverage"] = lab_evaluation.coverage(api, data["days"], archives, snapshot)
+    settled = {day: pairs[day] for day in days.intersection(pairs)}
+    data["joint"] = dict(
+        historical=joint.historical(data["days"]),
+        prospective=joint.prospective(data["days"], settled),
+        tickets=pair_quotes.evaluate(
+            data["days"], settled, pair_quotes.read(api, settled, snapshot)
+        ),
+    )
     data["checks"] = diagnostics(data["days"], pools)
     data["roles"] = role_check(data["days"])
     files = {}
     if date not in archives:
         # A date can be scored by the time of a retry. Never backdate issuance.
         if date > max(days):
-            files[archive_path(date)] = encode(
-                {k: data[k] for k in ("version", "date", "model", "dataset", "source", "players")}
-            )
+            archive = {
+                k: data[k] for k in ("version", "date", "model", "dataset", "source", "players")
+            }
+            archive["pairs"] = joint.freeze(data["players"], data["days"])
+            files[archive_path(date)] = encode(archive)
     else:
         # Keep the pregame estimates frozen on repeated builds of the same slate.
         original = archives[date][1]
